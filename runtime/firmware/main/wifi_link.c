@@ -283,7 +283,12 @@ bool fw_wifi_link_start(void){
     esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_LOST_IP, on_event, NULL, NULL);
     if (esp_wifi_set_mode(WIFI_MODE_STA) != ESP_OK || esp_wifi_start() != ESP_OK) return false;
     xEventGroupWaitBits(s_events, BIT_STARTED, pdFALSE, pdTRUE, pdMS_TO_TICKS(2000));
-    fw_mem_report("wifi_started", NULL);
+    /* No modem sleep: the wall runs on mains power, and the driver's sleep
+     * path (ppTask -> pm_sleep -> hal_mac_deinit) has held CPU0 for the
+     * task watchdog's full 10 s, a reset each time (boots 12 and 18). */
+    e = esp_wifi_set_ps(WIFI_PS_NONE);
+    snprintf(extra, sizeof extra, "\"ps_none\":%d", (int)e);
+    fw_mem_report("wifi_started", extra);
 
     a = fw_link_start(&s_link, now_ms(), s_nets.count);
     if (a & FW_LINK_DO_SETUP_START) fw_setup_start();
