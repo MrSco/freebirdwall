@@ -317,8 +317,12 @@ static int op_select(void *u){
     return current() && !s_pending && esp_ota_set_boot_partition(s_target) == ESP_OK ? 0 : -1;
 }
 
+/* The upload buffer for put_firmware and put_spare: both run on the update
+ * server's one task, so never at the same time. */
+static uint8_t s_io[2048];
+
 static esp_err_t put_firmware(httpd_req_t *req){
-    static uint8_t buf[2048];
+    /* s_io: shared with put_spare (one server task: never both at once) */
     static const OwnerOtaOps ops = {NULL, op_begin, op_write, op_end, op_abort, op_select};
     char type[40], sha_hex[70], body[256], h[65];
     uint8_t sha[32], key[32];
@@ -347,14 +351,14 @@ static esp_err_t put_firmware(httpd_req_t *req){
     rc = owner_ota_start(&s_upload, &ops, (uint32_t)req->content_len, sha, key, s_target->size);
     memset(key, 0, sizeof key);
     for (left = req->content_len; rc == OO_OK && left;) {
-        int r = httpd_req_recv(req, (char *)buf, left < sizeof buf ? left : sizeof buf);
+        int r = httpd_req_recv(req, (char *)s_io, left < sizeof s_io ? left : sizeof s_io);
         if (r == HTTPD_SOCK_ERR_TIMEOUT) {
             if (++idle > 6) { owner_ota_cancel(&s_upload); rc = OO_IO; }
             continue;
         }
         if (r <= 0) { owner_ota_cancel(&s_upload); rc = OO_IO; break; }
         idle = 0;
-        rc = owner_ota_feed(&s_upload, buf, (size_t)r);
+        rc = owner_ota_feed(&s_upload, s_io, (size_t)r);
         left -= (size_t)r;
     }
     if (rc == OO_OK) rc = owner_ota_finish(&s_upload);
@@ -403,7 +407,7 @@ static bool recv_full(httpd_req_t *req, uint8_t *p, size_t n){
  * image (vendor_image, before anything is written); the transfer hash, the
  * SDK's image verification and a read-back as for an upload. */
 static esp_err_t put_spare(httpd_req_t *req){
-    static uint8_t buf[2048];
+    /* s_io: shared with put_firmware */
     char type[40], sha_hex[70], body[256], h[65];
     uint8_t sha[32], got[32];
     OwnerSha256 hs;
@@ -422,12 +426,12 @@ static esp_err_t put_spare(httpd_req_t *req){
         !parse_hex32(sha_hex, 64, sha))
         return error(req, 400, "X-Firmware-SHA256 required");
     s_target = esp_ota_get_next_update_partition(NULL);
-    if (!app_slot(s_target) || s_target == s_running || req->content_len < sizeof buf ||
+    if (!app_slot(s_target) || s_target == s_running || req->content_len < sizeof s_io ||
         req->content_len > s_target->size)
         return error(req, 413, "image size");
     if (s_busy) return error(req, 409, "busy");
-    if (!recv_full(req, buf, sizeof buf)) return error(req, 400, "upload cut off");
-    if (!vendor_image(buf, sizeof buf)) return error(req, 422, "not the vendor firmware");
+    if (!recv_full(req, s_io, sizeof s_io)) return error(req, 400, "upload cut off");
+    if (!vendor_image(s_io, sizeof s_io)) return error(req, 422, "not the vendor firmware");
     if (!quiet_take()) return error(req, 409, "busy: a game or a lookup; try again");
     s_busy = true;
     fw_mem_report("spare_upload_start", NULL);
@@ -436,14 +440,14 @@ static esp_err_t put_spare(httpd_req_t *req){
     s_length = (uint32_t)req->content_len;
     ok = current() && esp_ota_begin(s_target, OTA_WITH_SEQUENTIAL_WRITES, &s_ota) == ESP_OK;
     s_ota_open = ok;
-    for (n = sizeof buf, left = req->content_len; ok;) {
-        owner_sha256_update(&hs, buf, n);
-        ok = esp_ota_write(s_ota, buf, n) == ESP_OK;
+    for (n = sizeof s_io, left = req->content_len; ok;) {
+        owner_sha256_update(&hs, s_io, n);
+        ok = esp_ota_write(s_ota, s_io, n) == ESP_OK;
         s_written += (uint32_t)n;
         left -= n;
         if (!ok || !left) break;
         int r = 0;
-        for (int idle = 0; (r = httpd_req_recv(req, (char *)buf, left < sizeof buf ? left : sizeof buf)) ==
+        for (int idle = 0; (r = httpd_req_recv(req, (char *)s_io, left < sizeof s_io ? left : sizeof s_io)) ==
                            HTTPD_SOCK_ERR_TIMEOUT && ++idle <= 6;)
             ;
         ok = r > 0;

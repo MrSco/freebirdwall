@@ -109,12 +109,15 @@ char s_ahead_code[48];
 FwLogo *shown_logo(){ return s_logo_ok ? s_shown_logo : nullptr; }
 FwLogo *spare_slot(){ return s_shown_logo == &s_logo_a ? s_logo_b : &s_logo_a; }
 
-/* One file buffer for every logo read (all on this task): the largest airline
- * logo is 2,907 bytes, the system logo 1,932. */
-uint8_t s_logo_file[4096];
+/* The PNG file is read into the shared block after the decoder (44,196 of its
+ * 49,152 bytes), not a 4 KiB buffer of its own: the largest airline logo is
+ * 2,907 bytes, the system logo 1,932. */
+constexpr size_t LogoFileMax = 4096;
+
+size_t decoder_room(){ return (fw_logo_decoder_bytes() + 3) & ~size_t(3); }
 
 void *take_decoder(){
-    if (fw_logo_decoder_bytes() > fw_big_bytes) return nullptr;
+    if (decoder_room() + LogoFileMax > fw_big_bytes) return nullptr;
     return fw_big_take(0);
 }
 
@@ -156,11 +159,13 @@ int decode_logo(const char *key, FwLogo *out, bool ahead){
         }
         return rc == FW_LOGO_OK ? 1 : 0;
     }
-    int n = path && s_assets_mounted ? fw_assets_read_file(path, s_logo_file, sizeof s_logo_file) : -1;
-    if (n <= 0) { fw_mem_report("logo_read_failed", nullptr); return 0; }
-    void *decoder = take_decoder();
+    if (!path || !s_assets_mounted) { fw_mem_report("logo_read_failed", nullptr); return 0; }
+    uint8_t *decoder = static_cast<uint8_t *>(take_decoder());
     if (!decoder) return -1;
-    int rc = fw_logo_decode(decoder, s_logo_file, (size_t)n, fw_logo_side_for_box(box.w, box.h), out);
+    uint8_t *file = decoder + decoder_room();
+    int n = fw_assets_read_file(path, file, LogoFileMax);
+    if (n <= 0) { fw_big_give(); fw_mem_report("logo_read_failed", nullptr); return 0; }
+    int rc = fw_logo_decode(decoder, file, (size_t)n, fw_logo_side_for_box(box.w, box.h), out);
     fw_big_give();
     std::snprintf(extra, sizeof extra, "\"rc\":%d,\"path\":\"%s\",\"file_bytes\":%d,\"drawn\":\"%dx%d\",\"ms\":%lld,\"ahead\":%s",
                   rc, path, n, out->drawn_w, out->drawn_h, (long long)((esp_timer_get_time() - t0) / 1000),
@@ -538,16 +543,16 @@ int weather_png(const char *name){
     std::snprintf(path, sizeof path, "/images/weather/32/%s.png", name);
     if (!(s_assets_mounted = fw_assets_mount_partition())) return 0;
     if (!fw_assets_exists(path)) return 0;
-    if (fw_logo_decoder_bytes() <= fw_big_bytes && fw_big_busy()) return -1;
-    int n = fw_assets_read_file(path, s_logo_file, sizeof s_logo_file);
-    if (n <= 0) return 0;
-    void *decoder = take_decoder();
+    uint8_t *decoder = static_cast<uint8_t *>(take_decoder());
     if (!decoder) return -1;
+    uint8_t *file = decoder + decoder_room();
+    int n = fw_assets_read_file(path, file, LogoFileMax);
+    if (n <= 0) { fw_big_give(); return 0; }
     s_ahead_ready = false;                         /* the logo slots are about to change */
     s_shown_logo = &s_logo_a;
     s_logo_ok = false;
     s_logo_code[0] = 0;                            /* the next flight decodes its logo again */
-    int rc = fw_logo_decode_box(decoder, s_logo_file, (size_t)n, 32, 32, &s_logo_a);
+    int rc = fw_logo_decode_box(decoder, file, (size_t)n, 32, 32, &s_logo_a);
     fw_big_give();
     return rc == FW_LOGO_OK ? 1 : 0;
 }

@@ -228,10 +228,12 @@ static bool load_key(char *key, size_t key_cap){
 }
 
 static bool build_request(const char *key, const char *config){
-    static char body[3072];
+    enum { BODY_MAX = 3072 };
+    char *body = malloc(BODY_MAX);                /* only while the vendor request is built */
     char head[512];
-    int blen = fw_feed_body_sync(config, s_sync_flight[0] ? s_sync_flight : NULL, body, sizeof body), hlen;
-    if (blen < 0) return false;
+    int blen = body ? fw_feed_body_sync(config, s_sync_flight[0] ? s_sync_flight : NULL, body, BODY_MAX) : -1, hlen;
+    bool ok = false;
+    if (blen < 0) { free(body); return false; }
     hlen = snprintf(head, sizeof head,
                     "POST /v2/flights HTTP/1.1\r\n"
                     "Host: " HOST "\r\n"
@@ -243,16 +245,20 @@ static bool build_request(const char *key, const char *config){
                     "x-api-key: %s\r\n"
                     "Content-Length: %d\r\n\r\n",
                     key, blen);
-    if (hlen <= 0 || (size_t)hlen >= sizeof head) return false;
-    free(s_request);
-    s_request_len = 0;
-    s_request = malloc((size_t)hlen + (size_t)blen);
-    if (!s_request) return false;
-    memcpy(s_request, head, (size_t)hlen);
-    memcpy(s_request + hlen, body, (size_t)blen);
-    s_request_len = (size_t)hlen + (size_t)blen;
+    if (hlen > 0 && (size_t)hlen < sizeof head) {
+        free(s_request);
+        s_request_len = 0;
+        s_request = malloc((size_t)hlen + (size_t)blen);
+        if (s_request) {
+            memcpy(s_request, head, (size_t)hlen);
+            memcpy(s_request + hlen, body, (size_t)blen);
+            s_request_len = (size_t)hlen + (size_t)blen;
+            ok = true;
+        }
+    }
     memset(head, 0, sizeof head);
-    return true;
+    free(body);
+    return ok;
 }
 
 /* One poll. Returns 0 on a good response, else a failure stage (for logs). */
@@ -531,6 +537,8 @@ void fw_feed_start(void){
      * left 144 bytes, after an app settings check):
      * the community source runs TLS (about 4 KiB, measured by the route
      * probe), streaming JSON and route parsing on this task; re-reading the
-     * settings with cJSON alone left 308 bytes of 4 KiB on the board. */
-    xTaskCreate(feed_task, "fw_feed", 8192, NULL, 4, &s_task);
+     * settings with cJSON alone left 308 bytes of 4 KiB on the board.
+     * 9 KiB since the logo slots and buffers gave back ~20 KiB: 1,164 bytes
+     * of headroom was too little for a path not yet measured. */
+    xTaskCreate(feed_task, "fw_feed", 9216, NULL, 4, &s_task);
 }

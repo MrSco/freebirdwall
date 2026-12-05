@@ -2,6 +2,7 @@
  * passwords: reports carry counts, indexes and reasons only. */
 #include "wifi_link.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -86,13 +87,15 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data){
 /* FUN_4201f120 / FUN_4201db4c: with several saved networks, the strongest one
  * a scan finds (choice kept for 20 s); none found -> the first. */
 static int pick(void){
+    enum { RECORDS = 20 };
     wifi_scan_config_t scan;
-    static wifi_ap_record_t rec[20];
-    uint16_t n = sizeof rec / sizeof rec[0];
+    wifi_ap_record_t *rec;                        /* 1.6 KiB, only while scanning: one saved network never scans */
+    uint16_t n = RECORDS;
     int best = -1, best_rssi = -1000;
     uint32_t now = now_ms();
     if (s_nets.count <= 1) return 0;
     if (s_pick >= 0 && now - s_pick_at <= PICK_CACHE_MS) return s_pick;
+    if (!(rec = calloc(RECORDS, sizeof *rec))) return 0;
     memset(&scan, 0, sizeof scan);
     scan.scan_type = WIFI_SCAN_TYPE_ACTIVE;
     scan.scan_time.active.max = SCAN_MS_PER_CHANNEL;
@@ -104,7 +107,7 @@ static int pick(void){
                     best_rssi = rec[i].rssi;
                 }
     }
-    memset(rec, 0, sizeof rec);
+    free(rec);
     s_pick_at = now;
     s_pick = best;
     return best < 0 ? 0 : best;
