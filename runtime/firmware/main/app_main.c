@@ -154,6 +154,7 @@ void app_main(void){
     bool display_ok=false;
 #if CONFIG_FW_DISPLAY_ENABLE
     if(!limited)display_ok=fw_display_start();
+    else if(board_ok)fw_display_off();   /* safe mode: dark, not a stuck row */
 #endif
 
     if(nvs!=ESP_OK){

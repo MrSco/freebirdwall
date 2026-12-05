@@ -13,6 +13,11 @@ extern "C" {
  * if the driver could not start; the rest of the firmware carries on. */
 bool fw_display_start(void);
 
+/* Holds the panels' output enable off (OE high), for safe mode: the driver
+ * never starts there, and without it the LED drivers keep showing whatever
+ * row they last latched. Only on a board that passed the board check. */
+void fw_display_off(void);
+
 /* Bytes of stack the animation task has never touched, 0 if not running. */
 uint32_t fw_display_task_stack_free(void);
 

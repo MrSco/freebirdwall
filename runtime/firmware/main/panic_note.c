@@ -23,7 +23,10 @@
 #include "freertos/xtensa_context.h"
 #include "wall_log.h"
 
-#define DEPTH 8
+/* After the task watchdog the first eight frames are its own (panic, abort,
+ * the ISR, the interrupt vector): the starved task's code comes after them.
+ * 20 frames still fit the 520-byte line (CRASH_LINE, wall_log.c). */
+#define DEPTH 20
 
 static DRAM_ATTR char s_details[80];      /* panic_abort's text, e.g. a stack overflow */
 static DRAM_ATTR char s_wdt[120];         /* esp_task_wdt_isr_user_handler's text */

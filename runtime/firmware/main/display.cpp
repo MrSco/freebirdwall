@@ -10,6 +10,7 @@
 #include "fw_assets.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
+#include "driver/gpio.h"
 #include "nvs.h"
 #include "setup_server.h"
 #include "wifi_link.h"
@@ -1385,6 +1386,13 @@ void animate(void *){
 }
 
 }  // namespace
+
+extern "C" void fw_display_off(void){
+    const gpio_num_t oe = static_cast<gpio_num_t>(Pins.oe);
+    gpio_reset_pin(oe);
+    gpio_set_direction(oe, GPIO_MODE_OUTPUT);
+    gpio_set_level(oe, 1);                                   /* HUB75 OE is active low */
+}
 
 extern "C" bool fw_display_start(void){
     char extra[96];
