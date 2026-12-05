@@ -128,6 +128,35 @@ uint32_t now_ms(){ return (uint32_t)(esp_timer_get_time() / 1000); }
 bool asset_exists(void *, const char *path){ return fw_assets_exists(path); }
 const LogoCatalog s_logos{nullptr, asset_exists, nullptr, 0};
 
+/* The filter below asks up to five "does this logo exist" questions per
+ * aircraft, about 50 ms of littlefs lookups, and a busy area has 200 aircraft
+ * per poll: 10 s, long enough for adsb.fi to drop the answer. The questions
+ * repeat (the same airlines, the same fallback icons), so remember answers in
+ * a small direct-mapped table (fw_feed only, 528 bytes), forgotten every 60 s
+ * so a newly uploaded owner logo shows within a minute. */
+constexpr unsigned ExistsSlots = 128;
+uint32_t s_exists_tag[ExistsSlots];                 /* path hash | 1; 0 = empty */
+uint32_t s_exists_yes[ExistsSlots / 32];
+uint32_t s_exists_since, s_exists_hits, s_exists_misses;
+bool filter_exists(void *, const char *path){
+    uint32_t h = 2166136261u, now = now_ms();
+    for (const char *c = path; *c; ++c) h = (h ^ (uint8_t)*c) * 16777619u;
+    h |= 1u;
+    if (!s_exists_since || now - s_exists_since >= 60000) {
+        std::memset(s_exists_tag, 0, sizeof s_exists_tag);
+        s_exists_since = now | 1;
+    }
+    unsigned i = (h >> 1) % ExistsSlots;
+    uint32_t bit = 1u << (i % 32);
+    if (s_exists_tag[i] == h) { ++s_exists_hits; return (s_exists_yes[i / 32] & bit) != 0; }
+    ++s_exists_misses;
+    bool yes = fw_assets_exists(path);
+    s_exists_tag[i] = h;
+    if (yes) s_exists_yes[i / 32] |= bit; else s_exists_yes[i / 32] &= ~bit;
+    return yes;
+}
+const LogoCatalog s_filter_logos{nullptr, filter_exists, nullptr, 0};
+
 double rank(void *, const Flight &f){
     double best = 1e100;
     for (size_t z = 0; z < s->config.count; ++z) { double r = zone_rank(s->config.zones[z], f); if (r < best) best = r; }
@@ -151,7 +180,7 @@ void allow_pace(){
 bool allow(void *, const Flight &f){
     ++s_checked;
     allow_pace();
-    if (!community_candidate(s->config, f, s_logos)) return false;
+    if (!community_candidate(s->config, f, s_filter_logos)) return false;
     const char *orig = f.origin.iata[0] ? f.origin.iata : f.origin.icao;
     const char *dest = f.destination.iata[0] ? f.destination.iata : f.destination.icao;
     fw_stats_flight_ex(f.aircraft_id, f.callsign, f.registration, f.airline.icao,
@@ -219,6 +248,7 @@ void poll_positions(uint32_t now){
     s_checked = 0;
     s_run_max = 0;
     s_run_at = 0;
+    s_exists_hits = s_exists_misses = 0;
     fw_stats_begin();
     int stage = https_get(rq.host, rq.path, &status, &retry, [&](HttpBody &body){
         if (body.status() != 200) { while (body.read() >= 0) {} return true; }
@@ -234,14 +264,15 @@ void poll_positions(uint32_t now){
     if (ok) { s->cache.replace_zone(zone, s->staging, s->config, done); s->good = true; fw_stats_covered(); }
     else ++s->fails;
     if (!ok || s->polls <= 3 || s->polls % 30 == 0 || s_run_max >= 1000) {
-        char extra[240];
+        char extra[288];
         std::snprintf(extra, sizeof extra,
                       "\"n\":%u,\"zone\":%u,\"stage\":%d,\"status\":%u,\"result\":%d,\"kept\":%u,\"rejected\":%u,"
-                      "\"overflow\":%s,\"cached\":%u,\"ms\":%u,\"fails\":%u,\"checked\":%u,\"run_max_ms\":%u",
+                      "\"overflow\":%s,\"cached\":%u,\"ms\":%u,\"fails\":%u,\"checked\":%u,\"run_max_ms\":%u,"
+                      "\"logo_hits\":%u,\"logo_misses\":%u",
                       (unsigned)s->polls, (unsigned)zone, stage, status, (int)parsed, (unsigned)s->staging.count,
                       (unsigned)s->staging.rejected, s->staging.overflow ? "true" : "false",
                       (unsigned)s->cache.batch.count, (unsigned)(done - t0), (unsigned)s->fails,
-                      (unsigned)s_checked, (unsigned)s_run_max);
+                      (unsigned)s_checked, (unsigned)s_run_max, (unsigned)s_exists_hits, (unsigned)s_exists_misses);
         fw_mem_report("community_poll", extra);
     }
 }
