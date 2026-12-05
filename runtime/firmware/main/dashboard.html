@@ -851,6 +851,45 @@ function heatColor(t){
   return [Math.round(a[1]+(b[1]-a[1])*f),Math.round(a[2]+(b[2]-a[2])*f),Math.round(a[3]+(b[3]-a[3])*f),a[4]+(b[4]-a[4])*f]}
  return [255,252,224,1]}
 
+/* The heat map is one density field, not a pile of glowing blobs: the grid's
+   hit counts are spread by a Gaussian blur, scaled against the field's own
+   busiest stretch, and colored once. Overlapping corridors therefore cannot
+   add up to white the way stacked 'lighter' blobs did; only the busiest ~1.5%
+   of the painted area reaches the hot end, however long the wall has counted. */
+function anHeatImage(h,sigma){
+ var n=h.n||40,ss=4,W=n*ss;
+ sigma=Math.round(Math.max(0.7,Math.min(4,sigma))*4)/4;
+ if(h._img&&h._img.sigma===sigma)return h._img;
+ var sp=sigma*ss,R=Math.ceil(sp*3),Wp=W+2*R,i,x,y,k;
+ var f=new Float32Array(Wp*Wp),g=new Float32Array(Wp*Wp),ker=new Float32Array(2*R+1);
+ for(k=-R;k<=R;k++)ker[k+R]=Math.exp(-k*k/(2*sp*sp));
+ h.cells.forEach(function(e){var idx=e[0],v=e[1],gx=idx%n,gy=(idx-gx)/n;if(gy>=n||!(v>0))return;
+  for(var sy=0;sy<ss;sy++)for(var sx=0;sx<ss;sx++)f[(R+gy*ss+sy)*Wp+R+gx*ss+sx]=v});
+ for(y=0;y<Wp;y++)for(x=0;x<Wp;x++){var s=0,a=Math.max(0,x-R),b=Math.min(Wp-1,x+R);
+  for(k=a;k<=b;k++)s+=f[y*Wp+k]*ker[k-x+R];g[y*Wp+x]=s}
+ var fmax=0;
+ for(x=0;x<Wp;x++)for(y=0;y<Wp;y++){var s2=0,a2=Math.max(0,y-R),b2=Math.min(Wp-1,y+R);
+  for(k=a2;k<=b2;k++)s2+=g[k*Wp+x]*ker[k-y+R];f[y*Wp+x]=s2;if(s2>fmax)fmax=s2}
+ var cv=document.createElement('canvas');cv.width=cv.height=Wp;
+ if(fmax>0){
+  var lit=[];for(i=0;i<f.length;i++)if(f[i]>fmax*0.01)lit.push(f[i]);
+  lit.sort(function(p,q){return p-q});
+  var ref=Math.max(fmax*0.3,lit[Math.floor((lit.length-1)*0.985)]||fmax);
+  var cx=cv.getContext('2d'),img=cx.createImageData(Wp,Wp),d=img.data;
+  for(i=0;i<f.length;i++){var t=Math.pow(Math.min(1,f[i]/ref),0.8);if(t<0.02)continue;
+   var col=heatColor(t);d[i*4]=col[0];d[i*4+1]=col[1];d[i*4+2]=col[2];d[i*4+3]=Math.round(col[3]*235)}
+  cx.putImageData(img,0,0)}
+ h._img={sigma:sigma,cv:cv,pad:R/ss};
+ return h._img}
+
+/* Paint the heat grid whose outer edges land on (x0,y0)-(x1,y1); minPx keeps
+   the glow at least that wide on screen when the cells are tiny. */
+function anDrawHeat(ctx,h,x0,y0,x1,y1,minPx){
+ var n=h.n||40,cw=(x1-x0)/n,ch=(y1-y0)/n,im=anHeatImage(h,minPx/Math.max(0.01,Math.min(cw,ch)));
+ ctx.save();ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+ ctx.drawImage(im.cv,x0-im.pad*cw,y0-im.pad*ch,(n+2*im.pad)*cw,(n+2*im.pad)*ch);
+ ctx.restore()}
+
 function anHeatSpan(h){
  if(!h)return null;
  if(h.dlat>0&&h.dlon>0)return {lat:h.lat,lon:h.lon,dlat:h.dlat,dlon:h.dlon};
@@ -883,25 +922,9 @@ function anPaintHeat(){
   return}
  var h=AN.data&&AN.data.stats&&AN.data.stats.heat,sp=anHeatSpan(h);
  if(!sp||!h.cells||!h.cells.length)return;
- var n=h.n||40,dlat=sp.dlat,dlon=sp.dlon;
- var maxV=1;h.cells.forEach(function(e){if(e[1]>maxV)maxV=e[1]});
- ctx.globalCompositeOperation='lighter';
- var p0=map.latLngToContainerPoint([sp.lat,sp.lon]);
- var px1=map.latLngToContainerPoint([sp.lat,sp.lon+2*dlon/n]);
- var py1=map.latLngToContainerPoint([sp.lat+2*dlat/n,sp.lon]);
- var cellPx=Math.max(8,Math.min(36,Math.max(Math.abs(px1.x-p0.x),Math.abs(py1.y-p0.y))*1.45));
- h.cells.forEach(function(e){
-  var idx=e[0],v=e[1],gx=idx%n,gy=Math.floor(idx/n);
-  var lat=sp.lat+dlat-(gy+0.5)*(2*dlat/n),lon=sp.lon-dlon+(gx+0.5)*(2*dlon/n);
-  var pt=map.latLngToContainerPoint([lat,lon]);
-  if(pt.x<-cellPx||pt.y<-cellPx||pt.x>sz.x+cellPx||pt.y>sz.y+cellPx)return;
-  var norm=Math.pow(v/maxV,0.6),col=heatColor(Math.max(0.22,norm));
-  var rg=ctx.createRadialGradient(pt.x,pt.y,0,pt.x,pt.y,cellPx);
-  rg.addColorStop(0,'rgba('+col[0]+','+col[1]+','+col[2]+','+col[3].toFixed(2)+')');
-  rg.addColorStop(.55,'rgba('+col[0]+','+col[1]+','+col[2]+','+(col[3]*0.45).toFixed(2)+')');
-  rg.addColorStop(1,'rgba('+col[0]+','+col[1]+','+col[2]+',0)');
-  ctx.fillStyle=rg;ctx.beginPath();ctx.arc(pt.x,pt.y,cellPx,0,6.2832);ctx.fill()});
- ctx.globalCompositeOperation='source-over'}
+ var nw=map.latLngToContainerPoint([sp.lat+sp.dlat,sp.lon-sp.dlon]);
+ var se=map.latLngToContainerPoint([sp.lat-sp.dlat,sp.lon+sp.dlon]);
+ anDrawHeat(ctx,h,nw.x,nw.y,se.x,se.y,3.5)}
 
 function anViewBounds(L){
  var zones=(get(st.work||st.doc||{},'request_config.radius_requests')||[]).filter(function(z){return z.latitude!=null&&z.longitude!=null});
@@ -1065,19 +1088,7 @@ function anShareCard(kind){
     rg.addColorStop(0,'rgba(255,245,190,.9)');rg.addColorStop(.5,'rgba(248,120,50,.45)');rg.addColorStop(1,'rgba(110,24,160,0)');
     ctx.fillStyle=rg;ctx.beginPath();ctx.arc(px,py,20,0,6.2832);ctx.fill()});
   }else if(h&&h.cells&&h.cells.length){
-   var n=h.n||40,maxV=1;h.cells.forEach(function(e){if(e[1]>maxV)maxV=e[1]});
-   ctx.globalCompositeOperation='lighter';
-   var cellR=Math.max(18,Math.min(mw,mh)/n*1.55);
-   h.cells.forEach(function(e){
-    var idx=e[0],v=e[1],cx0=idx%n,cy0=Math.floor(idx/n);
-    var px=mx+(cx0+0.5)/n*mw,py=my+(cy0+0.5)/n*mh;
-    var col=heatColor(Math.max(0.22,Math.pow(v/maxV,0.6)));
-    var rg=ctx.createRadialGradient(px,py,0,px,py,cellR);
-    rg.addColorStop(0,'rgba('+col[0]+','+col[1]+','+col[2]+','+col[3].toFixed(2)+')');
-    rg.addColorStop(.55,'rgba('+col[0]+','+col[1]+','+col[2]+','+(col[3]*0.45).toFixed(2)+')');
-    rg.addColorStop(1,'rgba('+col[0]+','+col[1]+','+col[2]+',0)');
-    ctx.fillStyle=rg;ctx.beginPath();ctx.arc(px,py,cellR,0,6.2832);ctx.fill()});
-   ctx.globalCompositeOperation='source-over';
+   anDrawHeat(ctx,h,mx,my,mx+mw,my+mh,8);
   }else{
    ctx.fillStyle='#8c9bb0';ctx.font='500 28px system-ui,sans-serif';ctx.textAlign='center';
    ctx.fillText('Collecting flight-path positions…',cx,cy);ctx.textAlign='left'}
