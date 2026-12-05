@@ -210,6 +210,28 @@ static void test_types_airports_rare_heat(void){
     CHECK(A.heat.points == 2);
 }
 
+/* A busy feed: 120 aircraft per poll, each three cells further east every
+ * poll. Every aircraft keeps its track, so the cells between fixes are filled
+ * (7 per aircraft: a path, not 3 dots), and a parked one adds nothing. */
+static void test_heat_busy_feed(void){
+    char cs[8];
+    fw_an_init(&A);
+    fw_an_set_bounds(&A, 0.0, 4.0, 0.0, 4.0);         /* 0.1 degree per cell */
+    for (int poll = 0; poll < 3; ++poll)
+        for (int i = 0; i < 120; ++i) {
+            snprintf(cs, sizeof cs, "T%d", i);
+            fw_an_position(&A, fw_an_flight_key(NULL, cs, NULL), 3.95 - 0.1 * (i % 40), 0.05 + 0.1 * (3 * poll + 10 * (i / 40)), T0 + 15 * poll);
+        }
+    {
+        int lit = 0, total = 0;
+        for (int i = 0; i < FW_AN_GRID * FW_AN_GRID; ++i) { lit += A.heat.cells[i] > 0; total += A.heat.cells[i]; }
+        CHECK(lit == 840 && total == 840);
+    }
+    for (int poll = 3; poll < 10; ++poll)                  /* T0 parks: no new hits */
+        fw_an_position(&A, fw_an_flight_key(NULL, "T0", NULL), 3.95, 0.65, T0 + 15 * poll);
+    CHECK(A.heat.cells[6] == 1);
+}
+
 static void test_json(void){
     char buf[4096];
     size_t n;
@@ -281,6 +303,24 @@ static void test_checkpoint(void){
     CHECK(!fw_an_load(&B, NULL, 0));
     fw_an_json(&B, j2, sizeof j2);
     CHECK_STR(j1, j2);
+    /* a version 2 checkpoint (heat painted by aircraft on the ground too)
+     * keeps every count but starts the heat map over */
+    {
+        uint32_t c = 0xffffffffu;
+        blob[4] = 2; blob[5] = 0;
+        for (size_t i = 0; i < n - 4; ++i) {
+            c ^= blob[i];
+            for (int k = 0; k < 8; ++k) c = c & 1 ? (c >> 1) ^ 0xedb88320u : c >> 1;
+        }
+        c = ~c;
+        blob[n - 4] = (uint8_t)c; blob[n - 3] = (uint8_t)(c >> 8); blob[n - 2] = (uint8_t)(c >> 16); blob[n - 1] = (uint8_t)(c >> 24);
+        fw_an_init(&B);
+        CHECK(fw_an_load(&B, blob, n));
+        CHECK(B.total_sightings == A.total_sightings && memcmp(A.hours, B.hours, sizeof A.hours) == 0);
+        CHECK(B.heat.dlat == A.heat.dlat && B.heat.points == 0 && B.heat.since == 0 && B.heat.scale == 1);
+        for (int i = 0; i < FW_AN_GRID * FW_AN_GRID; ++i) CHECK(!B.heat.cells[i]);
+        n = fw_an_save(&A, blob, sizeof blob);
+    }
     /* restoring keeps the live dedup table */
     {
         uint32_t k = fw_an_flight_key(NULL, "LIVE", NULL), now = T0 + 2000u * 97;
@@ -297,6 +337,7 @@ int main(void){
     test_hours_days_coverage();
     test_top();
     test_types_airports_rare_heat();
+    test_heat_busy_feed();
     test_json();
     test_checkpoint();
     printf("PASS: %d analytics checks (state %u bytes, checkpoint up to %u)\n", checks, (unsigned)sizeof(FwAnalytics),

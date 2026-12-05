@@ -206,7 +206,7 @@ static void fix_step(void){
         ++s_serial;
     }
     xSemaphoreGive(s_lock);
-    if (!rc) fw_stats_position(hex, NULL, NULL, lat, lon);
+    if (!rc && !ground) fw_stats_position(hex, NULL, NULL, lat, lon);
     if (rc) ++s_fix_fails;
     if (++s_fixes <= 3 || s_fixes % 50 == 0 || (rc && rc != 11)) {
         char extra[96];
@@ -314,7 +314,8 @@ static int poll_once(int *status, size_t *bytes){
                 const FwFlight *fl = &s_parse.flights[i];
                 const char *orig = fl->orig_iata[0] ? fl->orig_iata : fl->orig_icao;
                 const char *dest = fl->dest_iata[0] ? fl->dest_iata : fl->dest_icao;
-                bool has_pos = !isnan(s_parse.lat[i]) && !isnan(s_parse.lon[i]);
+                /* parked and taxiing aircraft would paint the airports, not the paths */
+                bool has_pos = !fl->gnd && !isnan(s_parse.lat[i]) && !isnan(s_parse.lon[i]);
                 fw_stats_flight_ex(fl->icao, fl->cs, fl->reg, fl->al_code, fl->ac_type,
                                    orig, dest, has_pos, s_parse.lat[i], s_parse.lon[i]);
             }

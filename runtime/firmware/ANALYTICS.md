@@ -26,15 +26,20 @@ and draw the heat map and rankings in the browser.
   RAM) records the 16 most recent rare sightings with type, callsign,
   registration, airline, route and timestamp.
 - **Flight-path heat map:** a 40×40 spatial density grid (~0.5–0.8 km² per cell
-  for a typical watch area) with auto-scaling and a 32-entry active-track table
-  that Bresenham-interpolates continuous corridor lines between consecutive
-  position fixes of each aircraft.
+  for a typical watch area) with auto-scaling and a 128-entry active-track table
+  (8 bytes each) that Bresenham-interpolates continuous corridor lines between
+  consecutive position fixes of each aircraft. A busy feed passes well over a
+  hundred aircraft per poll; with too few tracks each fix lands as a lone dot.
+  Aircraft on the ground are left out: parked and taxiing aircraft would paint
+  the airports instead of the paths. The dashboard blurs the grid into one
+  density field and colors it once, scaled to its busiest 1.5%.
 - **Streaming JSON export** (`fw_an_json_stream`): streams directly into HTTP
   chunks with zero heap allocation and no `fw_big` contention.
-- **Checkpoint v2** (`fw_an_save` / `fw_an_load`): hours, days (airlines, types,
+- **Checkpoint v3** (`fw_an_save` / `fw_an_load`): hours, days (airlines, types,
   airports, routes), rare sightings, sparse/dense heat map, and totals in a
   versioned little-endian blob (up to 12 KiB) with CRC-32; damaged or foreign
-  blobs are refused and live state is kept.
+  blobs are refused and live state is kept. A v2 blob still loads, but its heat
+  cells (painted by aircraft on the ground too) are dropped once.
 
 ## On the wall (`main/stats.c`, `main/explore.cpp`)
 
@@ -64,7 +69,7 @@ and draw the heat map and rankings in the browser.
 - `tests/test_analytics.c` (via `tests/run_host_tests.py`): flight identity,
   local timezones, revisit window, 5 000-flight flood, coverage gaps, airline /
   aircraft type / airport top-K rankings, async route backfill, rarity lookup,
-  heatmap Bresenham tracks + relocation reset, JSON export, and v2 checkpoint
+  heatmap Bresenham tracks + relocation reset, JSON export, a 120-aircraft feed, and v3 checkpoint
   round-trip + corruption checks.
 - `desk/test_stats_server.py`: LAN/NAS checkpoint server round-trip and header
   validation.

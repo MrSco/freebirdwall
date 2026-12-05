@@ -858,7 +858,7 @@ function heatColor(t){
    of the painted area reaches the hot end, however long the wall has counted. */
 function anHeatImage(h,sigma){
  var n=h.n||40,ss=4,W=n*ss;
- sigma=Math.round(Math.max(0.7,Math.min(4,sigma))*4)/4;
+ sigma=Math.round(Math.max(0.55,Math.min(4,sigma))*4)/4;
  if(h._img&&h._img.sigma===sigma)return h._img;
  var sp=sigma*ss,R=Math.ceil(sp*3),Wp=W+2*R,i,x,y,k;
  var f=new Float32Array(Wp*Wp),g=new Float32Array(Wp*Wp),ker=new Float32Array(2*R+1);
@@ -924,7 +924,7 @@ function anPaintHeat(){
  if(!sp||!h.cells||!h.cells.length)return;
  var nw=map.latLngToContainerPoint([sp.lat+sp.dlat,sp.lon-sp.dlon]);
  var se=map.latLngToContainerPoint([sp.lat-sp.dlat,sp.lon+sp.dlon]);
- anDrawHeat(ctx,h,nw.x,nw.y,se.x,se.y,3.5)}
+ anDrawHeat(ctx,h,nw.x,nw.y,se.x,se.y,2.5)}
 
 function anViewBounds(L){
  var zones=(get(st.work||st.doc||{},'request_config.radius_requests')||[]).filter(function(z){return z.latitude!=null&&z.longitude!=null});

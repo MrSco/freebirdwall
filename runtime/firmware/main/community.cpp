@@ -139,7 +139,9 @@ bool allow(void *, const Flight &f){
     const char *orig = f.origin.iata[0] ? f.origin.iata : f.origin.icao;
     const char *dest = f.destination.iata[0] ? f.destination.iata : f.destination.icao;
     fw_stats_flight_ex(f.aircraft_id, f.callsign, f.registration, f.airline.icao,
-                       f.aircraft_type, orig, dest, f.has_position, f.latitude, f.longitude);
+                       f.aircraft_type, orig, dest,
+                       /* parked and taxiing aircraft would paint the airports, not the paths */
+                       f.has_position && !(f.has_ground_state && f.on_ground), f.latitude, f.longitude);
     return true;
 }
 

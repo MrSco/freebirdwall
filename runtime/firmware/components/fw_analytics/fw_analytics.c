@@ -9,7 +9,7 @@
 #define WAYS 8
 #define SETS (FW_AN_RECENT / WAYS)
 #define MAGIC 0x4e415746u            /* "FWAN" little endian */
-#define VERSION 2
+#define VERSION 3                    /* 3: heat cells count airborne aircraft only */
 #define TRACK_GAP_S 120u             /* max seconds between consecutive fixes to draw a path segment */
 #define HEAT_CEIL 240u               /* halve grid and double scale when any cell hits this */
 #define PI_D 3.14159265358979323846
@@ -364,6 +364,7 @@ static void heat_line(FwAnalytics *a, int x0, int y0, int x1, int y1){
 void fw_an_position(FwAnalytics *a, uint32_t key, double lat, double lon, uint32_t now){
     double dlat, dlon, fx, fy;
     int gx, gy, slot = -1, oldest = 0;
+    uint16_t now16 = (uint16_t)now, age, oldest_age = 0;
     if (!key || a->heat.dlat <= 0.0f || a->heat.dlon <= 0.0f || lat != lat || lon != lon) return;
     if (lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0) return;
     dlat = (double)a->heat.dlat;
@@ -377,23 +378,22 @@ void fw_an_position(FwAnalytics *a, uint32_t key, double lat, double lon, uint32
     if (a->heat.points < UINT16_MAX) ++a->heat.points;
 
     for (int i = 0; i < FW_AN_TRACKS; ++i) {
-        if (a->tracks[i].used && a->tracks[i].key == key) { slot = i; break; }
-        if (!a->tracks[i].used && slot < 0) slot = i;
-        if (a->tracks[i].at < a->tracks[oldest].at) oldest = i;
+        if (a->tracks[i].key == key) { slot = i; break; }
+        if (!a->tracks[i].key) { if (slot < 0) slot = i; continue; }
+        age = (uint16_t)(now16 - a->tracks[i].at);
+        if (age >= oldest_age) { oldest_age = age; oldest = i; }
     }
     if (slot < 0) slot = oldest;
-    if (a->tracks[slot].used && a->tracks[slot].key == key && now >= a->tracks[slot].at &&
-        now - a->tracks[slot].at <= TRACK_GAP_S) {
+    if (a->tracks[slot].key == key && (uint16_t)(now16 - a->tracks[slot].at) <= TRACK_GAP_S) {
         if (gx != a->tracks[slot].x || gy != a->tracks[slot].y)
             heat_line(a, a->tracks[slot].x, a->tracks[slot].y, gx, gy);
     } else {
         heat_hit(a, gx, gy);
     }
     a->tracks[slot].key = key;
-    a->tracks[slot].at = now;
+    a->tracks[slot].at = now16;
     a->tracks[slot].x = (int8_t)gx;
     a->tracks[slot].y = (int8_t)gy;
-    a->tracks[slot].used = 1;
 }
 
 /* ------------------------------------------------------------ observations */
@@ -815,7 +815,9 @@ static bool parse(const uint8_t *buf, size_t len, FwAnalytics *out){
     uint16_t rtot, scale, pts;
     float hlat, hlon, hdlat, hdlon;
     uint32_t hsince;
-    if (r32(&r) != MAGIC || r16(&r) != VERSION || r8(&r) != FW_AN_HOURS || r8(&r) != FW_AN_DAYS ||
+    uint16_t version;
+    bool old_heat;
+    if (r32(&r) != MAGIC || ((version = (uint16_t)r16(&r)) != VERSION && version != 2) || r8(&r) != FW_AN_HOURS || r8(&r) != FW_AN_DAYS ||
         r8(&r) != FW_AN_TOP || r8(&r) != FW_AN_DIM_TOP || r8(&r) != FW_AN_RARE || r8(&r) != FW_AN_GRID)
         return false;
     sightings = r32(&r);
@@ -884,6 +886,9 @@ static bool parse(const uint8_t *buf, size_t len, FwAnalytics *out){
     if (hlat != hlat || hlon != hlon || hdlat != hdlat || hdlon != hdlon || hlat < -90.0f || hlat > 90.0f ||
         hlon < -180.0f || hlon > 180.0f || hdlat < 0.0f || hdlat > 10.0f || hdlon < 0.0f || hdlon > 16.0f || !scale)
         return false;
+    /* Version 2 heat cells were painted by parked and taxiing aircraft too:
+     * keep every other count, start the heat map over. */
+    old_heat = version == 2;
     if (out) {
         out->heat.lat = hlat;
         out->heat.lon = hlon;
@@ -901,16 +906,21 @@ static bool parse(const uint8_t *buf, size_t len, FwAnalytics *out){
             uint16_t idx = (uint16_t)r16(&r);
             uint8_t val = (uint8_t)r8(&r);
             if (idx >= FW_AN_GRID * FW_AN_GRID) return false;
-            if (out) out->heat.cells[idx] = val;
+            if (out && !old_heat) out->heat.cells[idx] = val;
         }
     } else if (mode == 0) {
-        if (out) rbytes(&r, out->heat.cells, sizeof out->heat.cells);
+        if (out && !old_heat) rbytes(&r, out->heat.cells, sizeof out->heat.cells);
         else {
             if (r.pos + sizeof out->heat.cells > r.len) return false;
             r.pos += sizeof out->heat.cells;
         }
     } else {
         return false;
+    }
+    if (out && old_heat) {
+        out->heat.since = 0;
+        out->heat.scale = 1;
+        out->heat.points = 0;
     }
     return r.ok && r.pos == r.len;
 }

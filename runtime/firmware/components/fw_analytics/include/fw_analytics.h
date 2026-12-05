@@ -32,7 +32,7 @@ extern "C" {
 #define FW_AN_CODE 4                 /* airline code, 3 characters + NUL */
 #define FW_AN_RARE 16                /* recent rare aircraft sightings kept */
 #define FW_AN_GRID 40                /* heatmap grid side (40x40 cells) */
-#define FW_AN_TRACKS 32              /* active aircraft tracks for path segments */
+#define FW_AN_TRACKS 128             /* active aircraft tracks for path segments */
 
 enum {
     FW_AN_RARE_NONE = 0,
@@ -91,11 +91,12 @@ typedef struct {
     char dest[5];
 } FwAnRare;
 
+/* 8 bytes: a busy feed passes well over a hundred aircraft per poll, and an
+ * aircraft that falls out of the table paints a lone cell, not a path. */
 typedef struct {
-    uint32_t key;
-    uint32_t at;
+    uint32_t key;                    /* 0 = free (flight keys are never 0) */
+    uint16_t at;                     /* low 16 bits of the last fix time */
     int8_t x, y;
-    uint8_t used, pad;
 } FwAnTrack;
 
 typedef struct {
