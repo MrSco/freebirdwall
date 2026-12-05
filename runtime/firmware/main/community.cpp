@@ -24,6 +24,7 @@
 #include <ctime>
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "freertos/task.h"
 #include "memory_probe.h"
 #include "owner_route_root.h"   /* ISRG Root X2 (Let's Encrypt), pinned by SHA in its header */
 #include "owner_tls_root.h"     /* GTS Root R4 (Google Trust Services), pinned by SHA in its header */
@@ -132,9 +133,24 @@ double rank(void *, const Flight &f){
     for (size_t z = 0; z < s->config.count; ++z) { double r = zone_rank(s->config.zones[z], f); if (r < best) best = r; }
     return best;
 }
+/* Each aircraft in the answer costs littlefs lookups in flash (logos,
+ * classification), and a busy answer has hundreds: run without a break, one
+ * poll held CPU0 past the task watchdog's 10 s and reset the wall. Pause a
+ * tick every 100 ms so CPU0's idle task runs. */
+uint32_t s_checked, s_run_at, s_run_max;
+void allow_pace(){
+    uint32_t now = now_ms(), run;
+    if (!s_run_at) { s_run_at = now | 1; return; }     /* the clock starts at the first aircraft */
+    run = now - s_run_at;
+    if (run > s_run_max) s_run_max = run;
+    if (run >= 100) { vTaskDelay(1); s_run_at = now_ms() | 1; }
+}
+
 /* Every aircraft that passes the owner's filters counts for the stats, not
  * just the eight kept. */
 bool allow(void *, const Flight &f){
+    ++s_checked;
+    allow_pace();
     if (!community_candidate(s->config, f, s_logos)) return false;
     const char *orig = f.origin.iata[0] ? f.origin.iata : f.origin.icao;
     const char *dest = f.destination.iata[0] ? f.destination.iata : f.destination.icao;
@@ -200,6 +216,9 @@ void poll_positions(uint32_t now){
     Result parsed = Result::Invalid;
     unsigned status;
     uint32_t retry, t0 = now_ms();
+    s_checked = 0;
+    s_run_max = 0;
+    s_run_at = 0;
     fw_stats_begin();
     int stage = https_get(rq.host, rq.path, &status, &retry, [&](HttpBody &body){
         if (body.status() != 200) { while (body.read() >= 0) {} return true; }
@@ -214,14 +233,15 @@ void poll_positions(uint32_t now){
     ++s->polls;
     if (ok) { s->cache.replace_zone(zone, s->staging, s->config, done); s->good = true; fw_stats_covered(); }
     else ++s->fails;
-    if (!ok || s->polls <= 3 || s->polls % 30 == 0) {
-        char extra[200];
+    if (!ok || s->polls <= 3 || s->polls % 30 == 0 || s_run_max >= 1000) {
+        char extra[240];
         std::snprintf(extra, sizeof extra,
                       "\"n\":%u,\"zone\":%u,\"stage\":%d,\"status\":%u,\"result\":%d,\"kept\":%u,\"rejected\":%u,"
-                      "\"overflow\":%s,\"cached\":%u,\"ms\":%u,\"fails\":%u",
+                      "\"overflow\":%s,\"cached\":%u,\"ms\":%u,\"fails\":%u,\"checked\":%u,\"run_max_ms\":%u",
                       (unsigned)s->polls, (unsigned)zone, stage, status, (int)parsed, (unsigned)s->staging.count,
                       (unsigned)s->staging.rejected, s->staging.overflow ? "true" : "false",
-                      (unsigned)s->cache.batch.count, (unsigned)(done - t0), (unsigned)s->fails);
+                      (unsigned)s->cache.batch.count, (unsigned)(done - t0), (unsigned)s->fails,
+                      (unsigned)s_checked, (unsigned)s_run_max);
         fw_mem_report("community_poll", extra);
     }
 }
