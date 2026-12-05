@@ -10,7 +10,7 @@
  *  - top airlines, aircraft types, departure and arrival airports per day
  *    (space-saving), plus how many sightings had a known route;
  *  - a ring of recent rare aircraft sightings (curated global rarity tiers);
- *  - a 40x40 flight-path density grid (heatmap) over the primary watch area,
+ *  - a 64x64 flight-path density grid (heatmap) over the primary watch area,
  *    interpolating segments between consecutive position fixes of a flight.
  *
  * Fixed size, no allocation; serialises to a versioned CRC-32 checkpoint for
@@ -31,7 +31,7 @@ extern "C" {
 #define FW_AN_DIM_TOP 6              /* types, origins and destinations per day */
 #define FW_AN_CODE 4                 /* airline code, 3 characters + NUL */
 #define FW_AN_RARE 16                /* recent rare aircraft sightings kept */
-#define FW_AN_GRID 40                /* heatmap grid side (40x40 cells) */
+#define FW_AN_GRID 64                /* heatmap grid side (64x64 cells, 4 KiB) */
 #define FW_AN_TRACKS 128             /* active aircraft tracks for path segments */
 
 enum {
@@ -198,7 +198,7 @@ size_t fw_an_json(const FwAnalytics *a, char *buf, size_t cap);
  * heatmap and totals (not the dedup/track tables), versioned, with CRC-32.
  * fw_an_save returns bytes written (0 if cap too small); fw_an_load returns
  * false, leaving `a` untouched, on any mismatch. */
-#define FW_AN_BLOB_MAX 12288
+#define FW_AN_BLOB_MAX 16384          /* ~9.3 KiB of counts + a dense 4 KiB heat grid */
 size_t fw_an_save(const FwAnalytics *a, uint8_t *buf, size_t cap);
 bool fw_an_load(FwAnalytics *a, const uint8_t *buf, size_t len);
 

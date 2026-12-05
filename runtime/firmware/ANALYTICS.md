@@ -1,7 +1,7 @@
 # Analytics — bounded, on the device
 
 Owned on-device implementation matching Plus Analytics (5.0): aggregate on the
-board in bounded RAM (~15.5 KiB total), stream JSON directly with zero heap,
+board in bounded RAM (~18.2 KiB total), stream JSON directly with zero heap,
 and draw the heat map and rankings in the browser.
 
 ## What is kept (`components/fw_analytics`)
@@ -25,8 +25,8 @@ and draw the heat map and rankings in the browser.
   type codes in `One of a kind`, `Very rare`, and `Notable` tiers; 0 bytes of
   RAM) records the 16 most recent rare sightings with type, callsign,
   registration, airline, route and timestamp.
-- **Flight-path heat map:** a 40×40 spatial density grid (~0.5–0.8 km² per cell
-  for a typical watch area) with auto-scaling and a 128-entry active-track table
+- **Flight-path heat map:** a 64×64 spatial density grid (4 KiB; ~0.2–0.3 km²
+  per cell for one 15 km watch area, coarser when it spans several areas) with auto-scaling and a 128-entry active-track table
   (8 bytes each) that Bresenham-interpolates continuous corridor lines between
   consecutive position fixes of each aircraft. A busy feed passes well over a
   hundred aircraft per poll; with too few tracks each fix lands as a lone dot.
@@ -35,11 +35,12 @@ and draw the heat map and rankings in the browser.
   density field and colors it once, scaled to its busiest 1.5%.
 - **Streaming JSON export** (`fw_an_json_stream`): streams directly into HTTP
   chunks with zero heap allocation and no `fw_big` contention.
-- **Checkpoint v3** (`fw_an_save` / `fw_an_load`): hours, days (airlines, types,
+- **Checkpoint v4** (`fw_an_save` / `fw_an_load`): hours, days (airlines, types,
   airports, routes), rare sightings, sparse/dense heat map, and totals in a
-  versioned little-endian blob (up to 12 KiB) with CRC-32; damaged or foreign
-  blobs are refused and live state is kept. A v2 blob still loads, but its heat
-  cells (painted by aircraft on the ground too) are dropped once.
+  versioned little-endian blob (up to 16 KiB: ~9.3 KiB of counts, a fixed size,
+  plus at most a dense 4 KiB grid) with CRC-32; damaged or foreign blobs are
+  refused and live state is kept. A v2 blob (heat painted by aircraft on the
+  ground too) or a v3 blob (40×40 grid) still loads, without its heat cells.
 
 ## On the wall (`main/stats.c`, `main/explore.cpp`)
 
@@ -69,7 +70,7 @@ and draw the heat map and rankings in the browser.
 - `tests/test_analytics.c` (via `tests/run_host_tests.py`): flight identity,
   local timezones, revisit window, 5 000-flight flood, coverage gaps, airline /
   aircraft type / airport top-K rankings, async route backfill, rarity lookup,
-  heatmap Bresenham tracks + relocation reset, JSON export, a 120-aircraft feed, and v3 checkpoint
+  heatmap Bresenham tracks + relocation reset, JSON export, a 120-aircraft feed, and v4 checkpoint
   round-trip + corruption checks.
 - `desk/test_stats_server.py`: LAN/NAS checkpoint server round-trip and header
   validation.

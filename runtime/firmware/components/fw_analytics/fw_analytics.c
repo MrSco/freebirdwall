@@ -9,7 +9,7 @@
 #define WAYS 8
 #define SETS (FW_AN_RECENT / WAYS)
 #define MAGIC 0x4e415746u            /* "FWAN" little endian */
-#define VERSION 3                    /* 3: heat cells count airborne aircraft only */
+#define VERSION 4                    /* 3: heat cells count airborne aircraft only; 4: 64x64 */
 #define TRACK_GAP_S 120u             /* max seconds between consecutive fixes to draw a path segment */
 #define HEAT_CEIL 240u               /* halve grid and double scale when any cell hits this */
 #define PI_D 3.14159265358979323846
@@ -781,7 +781,7 @@ size_t fw_an_save(const FwAnalytics *a, uint8_t *buf, size_t cap){
         wbytes(&w, r->orig, sizeof r->orig);
         wbytes(&w, r->dest, sizeof r->dest);
     }
-    /* Heatmap: sparse non-zero cells (3 bytes each) or dense when > 533 cells */
+    /* Heatmap: sparse non-zero cells (3 bytes each) or dense when that is smaller */
     wf32(&w, a->heat.lat);
     wf32(&w, a->heat.lon);
     wf32(&w, a->heat.dlat);
@@ -816,9 +816,10 @@ static bool parse(const uint8_t *buf, size_t len, FwAnalytics *out){
     float hlat, hlon, hdlat, hdlon;
     uint32_t hsince;
     uint16_t version;
+    uint8_t grid;
     bool old_heat;
-    if (r32(&r) != MAGIC || ((version = (uint16_t)r16(&r)) != VERSION && version != 2) || r8(&r) != FW_AN_HOURS || r8(&r) != FW_AN_DAYS ||
-        r8(&r) != FW_AN_TOP || r8(&r) != FW_AN_DIM_TOP || r8(&r) != FW_AN_RARE || r8(&r) != FW_AN_GRID)
+    if (r32(&r) != MAGIC || (version = (uint16_t)r16(&r)) < 2 || version > VERSION || r8(&r) != FW_AN_HOURS || r8(&r) != FW_AN_DAYS ||
+        r8(&r) != FW_AN_TOP || r8(&r) != FW_AN_DIM_TOP || r8(&r) != FW_AN_RARE || (grid = (uint8_t)r8(&r)) == 0 || grid > FW_AN_GRID)
         return false;
     sightings = r32(&r);
     observations = r32(&r);
@@ -886,9 +887,10 @@ static bool parse(const uint8_t *buf, size_t len, FwAnalytics *out){
     if (hlat != hlat || hlon != hlon || hdlat != hdlat || hdlon != hdlon || hlat < -90.0f || hlat > 90.0f ||
         hlon < -180.0f || hlon > 180.0f || hdlat < 0.0f || hdlat > 10.0f || hdlon < 0.0f || hdlon > 16.0f || !scale)
         return false;
-    /* Version 2 heat cells were painted by parked and taxiing aircraft too:
-     * keep every other count, start the heat map over. */
-    old_heat = version == 2;
+    /* Version 2 heat cells were painted by parked and taxiing aircraft too,
+     * and a smaller grid does not map onto this one: keep every other count,
+     * start the heat map over. */
+    old_heat = version == 2 || grid != FW_AN_GRID;
     if (out) {
         out->heat.lat = hlat;
         out->heat.lon = hlon;
@@ -901,18 +903,18 @@ static bool parse(const uint8_t *buf, size_t len, FwAnalytics *out){
     }
     if (mode == 1) {
         uint16_t cnt = (uint16_t)r16(&r);
-        if (cnt > FW_AN_GRID * FW_AN_GRID) return false;
+        if (cnt > grid * grid) return false;
         for (uint16_t i = 0; i < cnt; ++i) {
             uint16_t idx = (uint16_t)r16(&r);
             uint8_t val = (uint8_t)r8(&r);
-            if (idx >= FW_AN_GRID * FW_AN_GRID) return false;
+            if (idx >= grid * grid) return false;
             if (out && !old_heat) out->heat.cells[idx] = val;
         }
     } else if (mode == 0) {
         if (out && !old_heat) rbytes(&r, out->heat.cells, sizeof out->heat.cells);
         else {
-            if (r.pos + sizeof out->heat.cells > r.len) return false;
-            r.pos += sizeof out->heat.cells;
+            if (r.pos + (size_t)grid * grid > r.len) return false;
+            r.pos += (size_t)grid * grid;
         }
     } else {
         return false;

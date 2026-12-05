@@ -857,7 +857,7 @@ function heatColor(t){
    add up to white the way stacked 'lighter' blobs did; only the busiest ~1.5%
    of the painted area reaches the hot end, however long the wall has counted. */
 function anHeatImage(h,sigma){
- var n=h.n||40,ss=4,W=n*ss;
+ var n=h.n||40,ss=n>48?3:4,W=n*ss;
  sigma=Math.round(Math.max(0.55,Math.min(4,sigma))*4)/4;
  if(h._img&&h._img.sigma===sigma)return h._img;
  var sp=sigma*ss,R=Math.ceil(sp*3),Wp=W+2*R,i,x,y,k;
