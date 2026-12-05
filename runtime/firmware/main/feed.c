@@ -60,7 +60,9 @@ static FwWeather *s_parse_wx;           /* 4.2: the response's weather, handed t
 static volatile uint32_t s_serial;
 static char *s_request;                 /* headers + body, built once */
 static size_t s_request_len;
-static uint8_t s_body[FW_FEED_RESPONSE_MAX];
+/* The vendor feed's answer: heap, made on its first poll and kept, so a wall
+ * on the community source never spends these 5 KiB. */
+static uint8_t *s_body;
 static unsigned s_polls, s_fails, s_streak;
 static bool s_has_key;
 static FwFlightSource s_source;
@@ -263,6 +265,7 @@ static int poll_once(int *status, size_t *bytes){
     static uint8_t chunk[512];
     *status = 0;
     *bytes = 0;
+    if (!s_body && !(s_body = malloc(FW_FEED_RESPONSE_MAX))) return 7;
     fw_esp_transport_init(&t);
     if (!fw_esp_transport_connect(&t, HOST, "80", IO_MS)) return 1;
     while (sent < s_request_len) {
@@ -270,7 +273,7 @@ static int poll_once(int *status, size_t *bytes){
         if (n > 0) { sent += (size_t)n; last = now_ms(); continue; }
         if (n != -2 || now_ms() - last > IO_MS) { stage = 2; goto done; }
     }
-    fw_http_init(&r, s_body, sizeof s_body);
+    fw_http_init(&r, s_body, FW_FEED_RESPONSE_MAX);
     last = now_ms();
     for (;;) {
         int n = fw_esp_transport_receive(&t, chunk, sizeof chunk, 1000);

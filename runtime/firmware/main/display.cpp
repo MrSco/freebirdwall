@@ -88,13 +88,16 @@ bool asset_exists(void *, const char *path){ return fw_assets_exists(path); }
 
 bool s_assets_mounted;
 
-/* Decoded logos. Slot A always exists; once a logo has had to wait for the
- * shared block (a community request had it), a second slot comes from the
- * heap and the next flight's logo is decoded into it ahead, during the current
- * flight's turn, so it is ready when the flight changes. The vendor feed never
- * holds the block, so there the second slot is never made. */
+/* Decoded logos, two slots: the shown one, and the next flight's logo decoded
+ * into the other ahead, during the current flight's turn, so it is ready when
+ * the flight changes even while a request holds the shared block. Both are
+ * static (2.2 KiB each at 32x32): the spare used to come from the heap, and on
+ * a wall up for hours the heap seldom had 10 KiB in one piece, so decoding
+ * ahead stopped and logos waited seconds for the block. */
+static_assert(sizeof(FwLogo) < 2400, "the wall builds logos at 32x32 (CMakeLists.txt)");
 FwLogo s_logo_a;
-FwLogo *s_logo_b;                 /* the spare, heap, made on the first wait */
+FwLogo s_logo_b_storage;
+FwLogo *s_logo_b = &s_logo_b_storage;
 FwLogo *s_shown_logo = &s_logo_a; /* decoded logo for s_logo_code */
 bool s_logo_ok;
 char s_logo_code[48];               /* the logo's key (logo_key): airline | type | class */
@@ -200,15 +203,6 @@ void logo_ahead(const FwFlight *next){
     std::snprintf(key, sizeof key, "%s", logo_key(next));
     if (!std::strcmp(key, s_logo_code)) return;                    /* the same logo stays */
     if (s_ahead_ready && !std::strcmp(s_ahead_code, key)) return;
-    if (!s_logo_b) {
-        FwMemSnapshot m;
-        fw_mem_snapshot(&m);
-        if (m.free_internal < sizeof(FwLogo) + 16384 || m.largest_internal < sizeof(FwLogo) + 2048) return;
-        if (!(s_logo_b = static_cast<FwLogo *>(heap_caps_malloc(sizeof(FwLogo), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)))) {
-            fw_mem_report("logo_spare_alloc_failed", nullptr);
-            return;
-        }
-    }
     if (fw_big_busy()) { fw_big_want(true); return; }
     s_ahead_ready = false;                          /* the spare slot is about to change */
     int r = decode_logo(key, spare_slot(), true);
@@ -259,21 +253,6 @@ void draw_atomic(const FwSurface *panel, Fn draw){
 }
 
 void load_demo_logo(){ load_logo(logo_key("AAL", nullptr, nullptr)); }
-
-/* A game shows no logos: the spare slot (8.7 KiB) goes back to the heap for
- * the phones' connections (UPDATES.md "Network watchdog") and is made again
- * at the next wait. The logo shown next is decoded afresh. */
-void release_spare_logo(){
-    if (!s_logo_b) return;
-    if (s_shown_logo == s_logo_b) {
-        s_shown_logo = &s_logo_a;
-        s_logo_ok = false;
-        s_logo_code[0] = 0;
-    }
-    s_ahead_ready = false;
-    heap_caps_free(s_logo_b);
-    s_logo_b = nullptr;
-}
 
 /* ---------------------------------------------------------------- clock */
 
@@ -1318,7 +1297,6 @@ void animate(void *){
             if (!canvas_ready) {                      /* first frame: the whole panel is written */
                 fw_canvas_init(&canvas, Width, Height, game_buf, game_buf + Width * Height);
                 canvas_ready = true;
-                release_spare_logo();
                 fw_mem_report("game_started", nullptr);
             }
             link_owned = false;

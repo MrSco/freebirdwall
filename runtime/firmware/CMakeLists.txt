@@ -18,4 +18,6 @@ endif()
 set(EXTRA_COMPONENT_DIRS "${FW_HUB75_DIR}")
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+# Logos are 32x32 on the wall (fw_logo.h): one setting for every component.
+idf_build_set_property(COMPILE_DEFINITIONS "-DFW_LOGO_MAX_SIDE=32" APPEND)
 project(freebirdwall)

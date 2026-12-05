@@ -26,7 +26,12 @@
 extern "C" {
 #endif
 
+/* The largest logo square. The wall's only logo box (36x36) draws 32x32, so
+ * its build sets 32 (CMakeLists.txt): a decoded logo is then 2.2 KiB, not
+ * 8.7. The host tests and the preview keep 64. */
+#ifndef FW_LOGO_MAX_SIDE
 #define FW_LOGO_MAX_SIDE 64
+#endif
 #define FW_LOGO_DIR "/images/airlines/square/"
 #define FW_LOGO_DEFAULT_PATH FW_LOGO_DIR "default.png"
 #define FW_LOGO_PATH_MAX 48
