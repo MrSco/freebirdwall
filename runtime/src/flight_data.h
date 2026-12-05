@@ -10,7 +10,10 @@ namespace flightwall {
 #ifndef FLIGHTWALL_MAX_FLIGHTS
 #define FLIGHTWALL_MAX_FLIGHTS 32
 #endif
-constexpr size_t MaxFlights = FLIGHTWALL_MAX_FLIGHTS, MaxResponseBytes = 128 * 1024;
+// MaxResponseBytes bounds a streamed answer, not a buffer: adsb.fi sends about
+// 560 bytes per aircraft, and a busy area (225+ aircraft around FLL) passed
+// 128 KiB, so every poll of it failed. 512 KiB is about 900 aircraft.
+constexpr size_t MaxFlights = FLIGHTWALL_MAX_FLIGHTS, MaxResponseBytes = 512 * 1024;
 static_assert(MaxFlights>=5&&MaxFlights<=32,"bounded flight capacity");
 enum class Provider : uint8_t { Vendor, AdsbFi };
 enum class Encoding : uint8_t { Json, MessagePack };
