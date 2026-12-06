@@ -29,8 +29,8 @@ void CommunityCache::replace_zone(size_t index,const Batch &incoming,const Commu
             overflow_zones|=static_cast<uint16_t>(1u<<index);
             // Bound memory; choose the best normalized distance across all zones.
             double worst=-1;slot=0;
-            for(size_t i=0;i<batch.count;++i){double rank=1e100;if(zones[i])for(size_t z=0;z<config.count;++z){double r=zone_rank(config.zones[z],batch.flights[i]);if(r<rank)rank=r;}if(rank>worst){worst=rank;slot=i;}}
-            double rank=1e100;for(size_t z=0;z<config.count;++z){double r=zone_rank(config.zones[z],f);if(r<rank)rank=r;}if(rank>=worst)continue;
+            for(size_t i=0;i<batch.count;++i){double rank=zones[i]?community_rank(config,batch.flights[i]):1e100;if(rank>worst){worst=rank;slot=i;}}
+            if(community_rank(config,f)>=worst)continue;
         }else ++batch.count;
         batch.flights[slot]=f;received[slot]=now;zones[slot]=mask;lookup[slot]=0;
     }
@@ -52,10 +52,9 @@ void CommunityCache::display(const CommunityConfig &config,const LogoCatalog &lo
     expire(now);reset(out,Provider::AdsbFi);out.overflow=batch.overflow;
     for(size_t i=0;i<batch.count;++i)if(community_displayable(config,batch.flights[i],logos))out.flights[out.count++]=batch.flights[i];
     for(size_t i=1;i<out.count;++i){
-        Flight value=out.flights[i];double rank=1e100;
-        for(size_t z=0;z<config.count;++z){double r=zone_rank(config.zones[z],value);if(r<rank)rank=r;}
+        Flight value=out.flights[i];double rank=community_rank(config,value);
         size_t at=i;
-        while(at){double previous=1e100;for(size_t z=0;z<config.count;++z){double r=zone_rank(config.zones[z],out.flights[at-1]);if(r<previous)previous=r;}if(previous<=rank)break;out.flights[at]=out.flights[at-1];--at;}
+        while(at){if(community_rank(config,out.flights[at-1])<=rank)break;out.flights[at]=out.flights[at-1];--at;}
         out.flights[at]=value;
     }
 }

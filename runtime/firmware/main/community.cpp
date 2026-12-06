@@ -157,11 +157,7 @@ bool filter_exists(void *, const char *path){
 }
 const LogoCatalog s_filter_logos{nullptr, filter_exists, nullptr, 0};
 
-double rank(void *, const Flight &f){
-    double best = 1e100;
-    for (size_t z = 0; z < s->config.count; ++z) { double r = zone_rank(s->config.zones[z], f); if (r < best) best = r; }
-    return best;
-}
+double rank(void *, const Flight &f){ return community_rank(s->config, f); }
 /* Each aircraft in the answer costs littlefs lookups in flash (logos,
  * classification), and a busy answer has hundreds: run without a break, one
  * poll held CPU0 past the task watchdog's 10 s and reset the wall. Pause a

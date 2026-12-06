@@ -60,6 +60,11 @@ double zone_rank(const ZoneRule &z,const Flight &f){
     double chord=a*a+sine(halfpi-lat1)*sine(halfpi-lat2)*b*b;
     double limit=sine(z.zone.radius_km/(2*6371.0088));return chord/(limit*limit);
 }
+double community_rank(const CommunityConfig &c,const Flight &f){
+    double best=1e100;for(size_t i=0;i<c.count;++i){double r=zone_rank(c.zones[i],f);if(r<best)best=r;}
+    if(best<1e99&&f.has_ground_state&&f.on_ground)best+=2;   // in an area: at most 1, so on the ground ranks after
+    return best;
+}
 uint16_t matching_zones(const CommunityConfig &c,const Flight &f){uint16_t bits=0;for(size_t i=0;i<c.count;++i)if(zone_rank(c.zones[i],f)<=1)bits|=static_cast<uint16_t>(1u<<i);return bits;}
 bool community_candidate(const CommunityConfig &c,const Flight &f,const LogoCatalog &catalog){
     if(!matching_zones(c,f))return false;

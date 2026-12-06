@@ -45,5 +45,23 @@ int main(){
     options.allow=[](void *,const Flight &v){return v.longitude==0;};
     for(int i=100;i>0;--i){doc.clear();doc["hex"]="ABC123";char id[7];std::snprintf(id,sizeof id,"%06x",i);doc["hex"]=id;doc["lat"]=i/10.0;doc["lon"]=0;doc["seen_pos"]=0;assert(append_adsb_aircraft(doc.as<JsonVariantConst>(),selected,options)==Result::Ok);}
     assert(selected.count==MaxFlights&&selected.overflow);for(size_t i=0;i<selected.count;++i)assert(selected.flights[i].latitude<=MaxFlights/10.0+1e-10);
-    std::cout<<"Community: typed zone/filter settings, spherical matching, bounded nearest selection, multi-zone dedupe, route preservation, expiry and clock wrap passed\n";
+    // Parked aircraft at an airport in the area: after every aircraft in the air,
+    // in the panel's order and when the full list makes room.
+    {
+        CommunityConfig g{};g.count=2;g.zones[0].zone=g.zones[1].zone={0,0,100};g.unknown_routes=true;
+        Flight parked=flight(),air=flight();
+        std::strcpy(parked.aircraft_id,"PARKED");parked.has_ground_state=parked.on_ground=true;parked.altitude.valid=false;
+        air.has_ground_state=true;air.latitude=0.5;                     /* ~56 km out, parked at the centre */
+        assert(community_rank(g,parked)>community_rank(g,air)&&community_rank(g,parked)<1e99&&matching_zones(g,parked)==3);
+        CommunityCache order{};order.clear();Batch in{};in.provider=Provider::AdsbFi;in.count=2;in.flights[0]=parked;in.flights[1]=air;
+        order.replace_zone(0,in,g,1000);Batch shown{};order.display(g,logos,1000,shown);
+        assert(shown.count==2&&!std::strcmp(shown.flights[0].aircraft_id,"ABC123")&&!std::strcmp(shown.flights[1].aircraft_id,"PARKED"));
+        order.clear();in.count=MaxFlights;
+        for(size_t i=0;i<MaxFlights;++i){in.flights[i]=parked;std::snprintf(in.flights[i].aircraft_id,sizeof in.flights[i].aircraft_id,"P%zu",i);}
+        order.replace_zone(0,in,g,1000);assert(order.batch.count==MaxFlights);
+        in.count=1;in.flights[0]=air;order.replace_zone(1,in,g,2000);             /* full of parked: one in the air still gets in */
+        assert(order.batch.count==MaxFlights);
+        bool got=false;for(size_t i=0;i<order.batch.count;++i)got|=!std::strcmp(order.batch.flights[i].aircraft_id,"ABC123");assert(got);
+    }
+    std::cout<<"Community: typed zone/filter settings, spherical matching, bounded nearest selection, multi-zone dedupe, route preservation, expiry, clock wrap and in-the-air-first passed\n";
 }

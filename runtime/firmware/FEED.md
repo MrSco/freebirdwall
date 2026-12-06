@@ -116,7 +116,9 @@ It needs no vendor account or key.
   drawn (geo) areas need the vendor feed and are left out, counted in
   `feed_configured` (`skipped_tracked`, `skipped_geo`); the dashboard says so.
 - **Shown:** the eight nearest kept flights (normalised by each area's radius),
-  the first five on screen, the rest as the "more flights" count. The records
+  every aircraft in the air before any on the ground (`community_rank`: with
+  an airport in an area, the planes parked at its gates were nearest for hours
+  and the panel showed the same few cards), the first five on screen, the rest as the "more flights" count. The records
   become the same `FwFeedFrame` as the vendor feed's (`fw_community_frame`):
   SI units, airline code for the logo, adsbdb airport names shortened
   ("London Heathrow Airport" → "London Heathrow", "… International Airport" →
