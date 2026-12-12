@@ -35,6 +35,7 @@
 #include "fw_assets.h"
 #include "fw_logo.h"
 #include "games_server.h"
+#include "factory_reset.h"
 
 #define BODY_MAX 8192
 #define PAIR_START_GAP_MS 5000
@@ -188,6 +189,30 @@ static esp_err_t pair_forget(httpd_req_t *req){
     fw_store_pair_unlock(true);
     fw_mem_report("pair_forgot_all", NULL);
     return reply(req, "200 OK", "{\"signed_in\":false}");
+}
+
+/* Factory reset for a new owner (factory_reset.h). Needs the body
+ * {"confirm":"reset"} as well as a sign-in, so nothing erases by accident.
+ * Answers first, then erases and restarts into setup mode. */
+#define RESET_DELAY_MS 1500
+static esp_err_t factory_reset_post(httpd_req_t *req){
+    char *b;
+    cJSON *json, *c;
+    bool ok;
+    esp_err_t e;
+    if (!gate(req)) return ESP_OK;
+    if (!(b = body(req))) return ESP_OK;
+    json = cJSON_Parse(b);
+    free(b);
+    c = json ? cJSON_GetObjectItemCaseSensitive(json, "confirm") : NULL;
+    ok = cJSON_IsString(c) && strcmp(c->valuestring, "reset") == 0;
+    cJSON_Delete(json);
+    if (!ok) return error(req, "400 Bad Request", "send {\"confirm\":\"reset\"} to reset");
+    e = fw_factory_reset_schedule(RESET_DELAY_MS);
+    if (e == ESP_ERR_INVALID_STATE) return error(req, "409 Conflict", "a reset is already on its way");
+    if (e != ESP_OK) return error(req, "500 Internal Server Error", "could not start the reset");
+    fw_mem_report("factory_reset_requested", NULL);
+    return reply(req, "200 OK", "{\"status\":\"ok\",\"action\":\"reset_and_restart\",\"restart_in_seconds\":2}");
 }
 
 /* ------------------------------------------------------------ work buffers */
@@ -743,6 +768,7 @@ void fw_dashboard_api_register(httpd_handle_t h){
         {.uri = "/api/pair/start", .method = HTTP_POST, .handler = pair_start},
         {.uri = "/api/pair/finish", .method = HTTP_POST, .handler = pair_finish},
         {.uri = "/api/pair/forget", .method = HTTP_POST, .handler = pair_forget},
+        {.uri = "/api/factory-reset", .method = HTTP_POST, .handler = factory_reset_post},
         {.uri = "/api/settings", .method = HTTP_GET, .handler = settings_get},
         {.uri = "/api/settings", .method = HTTP_PUT, .handler = settings_put},
         {.uri = "/api/settings/import", .method = HTTP_POST, .handler = settings_import},

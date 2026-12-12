@@ -75,8 +75,13 @@ Owned-only settings live in their own NVS namespace, **`fw_owned`**
 in SETTINGS.md). The firmware
 writes it only when the value actually changes, and never touches stock's
 namespaces. Stock never reads `fw_owned`, so the key is harmless after
-switching back to stock (it stays until NVS is erased). This is the owned
-firmware's second NVS write, next to saving Wi-Fi credentials in setup mode.
+switching back to stock (it stays until a factory reset, SETUP.md). This is
+the owned firmware's second NVS write, next to saving Wi-Fi credentials in
+setup mode.
+
+**Give this wall away** (Device tab) is the factory reset: a typed `RESET`
+confirmation, then `POST /api/factory-reset`; the page signs out and says the
+wall restarts into its setup QR code.
 
 ## Preview routes
 

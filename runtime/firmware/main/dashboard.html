@@ -658,6 +658,9 @@ function viewDevice(){return '<div class="grid two">'+
  card('Signed in','',
   '<p class="note" style="margin-top:4px">Up to four browsers can be signed in. The oldest is signed out when a fifth signs in.</p>'+
   '<div class="btns"><button type="button" class="btn" id="signout">Sign out this browser</button><button type="button" class="btn danger" id="signout-all">Sign out everywhere</button></div>')+
+ card('Give this wall away','Erases your Wi\u2011Fi networks, settings, home area, sign-ins, Sync flights, airport names, FlightAware key and stats, then restarts. The wall then shows its setup QR code, ready for the new owner to join their own Wi\u2011Fi. FreeBirdWall stays installed.',
+  '<div class="btns"><button type="button" class="btn danger" id="factory-reset">Factory reset</button></div>'+
+  '<p class="note">To test it first, reset, then set it up on your own Wi\u2011Fi as a new owner would. Unplug it while it shows the setup QR code.</p>')+
  '</div>'}
 
 /* ------------------------------------------------------------ preview (DASHBOARD.md "Preview") */
@@ -1615,6 +1618,13 @@ function wire(root){
  var so2=$('#signout',root);if(so2)so2.onclick=function(){signedOut();toast('Signed out')};
  var se=$('#signout-all',root);if(se)se.onclick=function(){if(!confirm('Sign out every browser? Each will need a new code from the wall.'))return;
    api('/api/pair/forget',{method:'POST'}).then(function(){signedOut();toast('Signed out everywhere')}).catch(failed)};
+ var fr=$('#factory-reset',root);if(fr)fr.onclick=function(){
+   var t=prompt('This erases your Wi\u2011Fi, settings and stats from the wall. It cannot be undone.\n\nType RESET to confirm.');
+   if(t===null)return;if(t.trim().toUpperCase()!=='RESET'){toast('Not reset: type RESET to confirm');return}
+   fr.disabled=true;toast('Resetting…');
+   api('/api/factory-reset',{method:'POST',json:{confirm:'reset'}}).then(function(){signedOut();
+     alert('The wall is erasing your data and restarting. In a few seconds it shows its setup QR code: unplug it then to give it away, or scan it to set it up again.')})
+   .catch(function(e){fr.disabled=false;toast(e.message)})};
 }
 
 /* ------------------------------------------------------------ save */

@@ -308,6 +308,13 @@ it anyway could harm it. Please open an issue with a photo of the check list.
 **The wall is dark or keeps restarting after the install.** If the firmware crashes three times in a row, it starts in a safe
 mode with only Wi-Fi. Plug in USB, open the installer, and use **Start the vendor firmware again** or **Restore a backup**.
 
+**Giving the wall away, or moving it to another Wi-Fi.** On the dashboard's **Device** tab, use **Give this wall away** →
+**Factory reset** and type `RESET`. The wall erases your Wi-Fi, settings, home area, sign-ins and stats, keeps FreeBirdWall
+installed, and restarts showing its setup QR code. The new owner scans it with their phone, picks their Wi-Fi on the page that
+opens, and the wall restarts onto it. A wall that cannot find its saved Wi-Fi (a new home, a new router) shows the same QR code
+by itself, without a reset; your old network stays saved next to the new one. Before giving it away, also remove the wall from
+your FlightWall app account if it is there: the reset cannot change that.
+
 **I cannot find the dashboard address.**
 - The QR code shows for one minute after the wall joins Wi-Fi, while no browser is signed in. Unplug the wall's power for a few
   seconds to see it again.

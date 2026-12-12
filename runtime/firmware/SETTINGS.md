@@ -157,6 +157,7 @@ and settings values are never logged.
 | `POST /api/pair/start` | `{"seconds":120}`; 429 if asked again within 5 s |
 | `POST /api/pair/finish` `{"code"}` | `{"key"}`; 403 `{"error":"wrong code","tries_left"}`; 409 when no code is showing |
 | `POST /api/pair/forget` | signs every browser out |
+| `POST /api/factory-reset` `{"confirm":"reset"}` | `{"status":"ok","action":"reset_and_restart","restart_in_seconds":2}`, then erases the owner's data and restarts into setup mode (SETUP.md "Factory reset"); 400 without the confirmation, 409 when one is already on its way |
 | `GET /api/settings` | `{"revision","settings","aliases":{"revision","aliases"},"feed","weather":{"source","station","status","requests","failures"},"images":{"state","installed","available","error","done","total"}}` |
 | `GET /api/weather` | the weather record held, with the feed's keys (`{}` with only `v` when none), for the preview |
 | `PUT /api/settings` | `If-Match: <revision>`, an edit (≤8 KB) → the same as GET; 400 `{"error","field"}`; 409 when the revision is stale; 428 without If-Match |

@@ -236,6 +236,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(202, {'pending': True})
         if path == '/api/stats/checkpoint':
             return self.send(200, {'ok': True})
+        if path == '/api/factory-reset':        # as the wall answers; the demo keeps its data
+            if json.loads(raw or b'{}').get('confirm') != 'reset':
+                return self.send(400, {'error': 'send {"confirm":"reset"} to reset'})
+            return self.send(200, {'status': 'ok', 'action': 'reset_and_restart', 'restart_in_seconds': 2})
         if path == '/api/stats/sync':
             return self.send(202, {'configured': True, 'pending': False, 'ok': True, 'status': 200, 'at': int(time.time())})
         self.send(200, {})

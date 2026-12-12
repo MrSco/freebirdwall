@@ -2,3 +2,7 @@
 # (UPDATES.md "Keeping an image"). Build with:
 #   idf.py -B build-keep -D SDKCONFIG=sdkconfig.keep -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.keep.defaults" build
 CONFIG_FW_KEEPABLE=y
+# Setup mode saves the network a new owner picks (SETUP.md "Owned setup mode"),
+# so a wall after a factory reset (or with no Wi-Fi saved) can be set up from
+# its QR code alone.
+CONFIG_FW_SETUP_SAVE=y

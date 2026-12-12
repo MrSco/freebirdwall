@@ -135,8 +135,11 @@ boot. The device is then marked `provisioned` in the `identity` namespace.
   `{"status":"accepted","restart":true,"restart_in_seconds":5}`, the panel
   `Connected` / `Restarting...`, and a restart after 5 s. The log records the
   outcome (`changed`, errors) but never the values. This is the owned
-  firmware's only NVS write; without the option it test-joins only.
-- `/reset` → `403 {"error":"not_supported"}` (stock wipes settings);
+  firmware's only NVS write; without the option it test-joins only. **On in
+  release builds** (`sdkconfig.keep.defaults`), so a wall with no usable
+  network, a new home's or a new owner's, is set up from its QR code alone.
+- `/reset` → `403 {"error":"not_supported"}` (stock wipes settings; the
+  owned reset is the dashboard's, signed in, below);
   `/status` never includes the `api_key`; `/disconnect*` are no-ops.
 - Panel: the stock prompt (4 s), the standard `WIFI:T:WPA;S:…;P:…;;` join QR
   held 15 s so a phone has time to scan it, and the stock SSID/password page
@@ -265,6 +268,31 @@ Consequences: a phone that remembers `Flightwall-<id>` puts stock into
 `App connecting...` whenever it is in range — forget the network after a
 setup test. The owned save path is cleared of causing this; the open item is
 only why `changed` was true (field names to be logged).
+
+## Factory reset — owned
+
+`main/factory_reset.c`, from the dashboard (`POST /api/factory-reset` with
+`{"confirm":"reset"}`, signed in; SETTINGS.md). The reply goes out first;
+1.5 s later a task erases, logs one `factory_reset` line (error codes and key
+counts, never values) and restarts. Erased, key by key (never
+`nvs_flash_erase`):
+
+| What | How |
+| --- | --- |
+| `fw_owned` | `nvs_erase_all` on that namespace: settings, sign-ins, Sync, airport names, the FlightAware key, image flags |
+| `wifi` | `nets`, `ssid`, `pass`, `open` (the four keys `FUN_4202c9ec` erases) |
+| `usercfg` | `json`, `config_hash` (fetched again from the vendor once online; the board check accepts no model) |
+| driver station config | an empty `wifi_config_t`, storage FLASH for that one call (as the setup save) |
+
+Kept: `api`, `identity` (including `provisioned`), both firmware slots, the
+bootloader, the partition table, and the Wi-Fi log in RTC memory (it never
+holds names or passwords). Stats are in memory only.
+
+With no saved network the wall boots straight into setup mode (above): the
+join QR, the setup page, and, in release builds, saving the network the new
+owner picks. The vendor account link is the vendor's, on their servers; the
+reset cannot change it, and `usercfg` comes back from whichever account the
+feed key belongs to.
 
 ## Saved networks — `FUN_4202d6c4`, `FUN_4202dbec`, `FUN_4202d264`
 

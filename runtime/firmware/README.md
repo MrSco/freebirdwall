@@ -26,12 +26,19 @@ log. For owners, start with the [beginner's guide](../../README.md).
 
 ## Safety properties
 
-- **NVS is never erased**, and stock's namespaces (`usercfg`, `api`,
-  `identity`, `wifi`) are only read. The owned firmware writes its own
-  namespace only when the owner changes something (settings, sign-ins, Sync,
-  airport names, the FlightWall key, the app-settings fingerprints): no timed
-  writes, so flash wears as with stock. The Wi-Fi driver runs with RAM-only
-  storage.
+- **NVS is never erased whole, and what cannot be recreated is never
+  touched**: `api` (the factory feed key) and `identity` (id, certificate,
+  setup password) are only read, except stock's `provisioned` flag after a
+  setup save. The owned firmware writes its own namespace only when the owner
+  changes something (settings, sign-ins, Sync, airport names, the FlightWall
+  key, the app-settings fingerprints): no timed writes, so flash wears as with
+  stock. Setup mode saves a new network as stock does (`wifi`, the driver
+  config). The Wi-Fi driver otherwise runs with RAM-only storage.
+- **Factory reset** (dashboard, signed in, typed confirmation) erases only the
+  owner's data, key by key: all of `fw_owned`, stock's saved networks
+  (`wifi`), the vendor settings copy (`usercfg`, downloaded again) and the
+  driver's station config; then it restarts into setup mode
+  ([SETUP.md](SETUP.md) "Factory reset").
 - **Board check before the panel** ([UPDATES.md](UPDATES.md)): quad flash, no
   octal PSRAM (both would own the panel's pins), 8 MB, the FlightWall
   partition table, the vendor model `mini-v1`. On a mismatch the panel stays
