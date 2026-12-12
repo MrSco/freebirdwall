@@ -275,8 +275,15 @@ python3 desk/stats_server.py --port 8090 --dir ./freebirdwall-stats
 
 ## Updates
 
-Plug in the USB cable and open the installer again; it always has the newest version. It sees that the wall already runs
-FreeBirdWall, keeps your settings and sign-ins, and updates it. The original firmware stays on the wall through every update.
+**Walls update themselves.** From firmware of December 12, 2026 on, the wall checks the project's website every few hours and
+installs new versions by itself; it only takes firmware signed by the project, keeps your settings, and goes back to the
+previous version by itself if a new one does not start properly. The dashboard's **Device › Firmware** card shows the version,
+has **Check now** and **Install update**, and a switch to turn automatic updates off. A Wi-Fi update replaces the original
+firmware kept on the wall; your backup brings it back (below).
+
+**Older walls, or by USB.** Plug in the USB cable and open the installer again; it always has the newest version. It sees that
+the wall already runs FreeBirdWall, keeps your settings and sign-ins, and updates it. The original firmware stays on the wall
+through a USB update.
 
 Installed with an installer from before October 28, 2026? Those replaced the original firmware with the first update. The
 installer tells you when that has happened; your backup brings it back (below).

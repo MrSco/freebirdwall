@@ -79,6 +79,10 @@ switching back to stock (it stays until a factory reset, SETUP.md). This is
 the owned firmware's second NVS write, next to saving Wi-Fi credentials in
 setup mode.
 
+**Firmware** (Device tab): the installed and available versions, **Check
+now**, **Install update** when a newer one is out, and the
+`owned_config.auto_update` switch (UPDATES.md "Updates from the website").
+
 **Give this wall away** (Device tab) is the factory reset: a typed `RESET`
 confirmation, then `POST /api/factory-reset`; the page signs out and says the
 wall restarts into its setup QR code.

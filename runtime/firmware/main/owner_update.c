@@ -531,6 +531,77 @@ static esp_err_t post_switch(httpd_req_t *req){
     return ESP_OK;
 }
 
+/* ------------------------------------------------------------ website updates */
+
+/* web_update.cpp writes a website update through these: the slot rules of an
+ * upload (the slot not running, never while this image is unconfirmed or
+ * another write runs), the SDK's image verification and a read-back, then
+ * the next boot is selected and the wall restarts. Its own TLS connection
+ * holds the shared block meanwhile, so nothing else starts TLS. */
+bool fw_owner_update_local_begin(uint32_t length){
+    if (!s_ready || s_busy || s_pending || !current()) return false;
+    s_target = esp_ota_get_next_update_partition(NULL);
+    if (!app_slot(s_target) || s_target == s_running || length < OO_MIN_IMAGE || length > s_target->size) return false;
+    s_busy = true;
+    s_written = 0;
+    s_length = length;
+    if (esp_ota_begin(s_target, OTA_WITH_SEQUENTIAL_WRITES, &s_ota) != ESP_OK) { s_busy = false; return false; }
+    s_ota_open = true;
+    fw_mem_report("web_update_write_start", NULL);
+    return true;
+}
+
+bool fw_owner_update_local_write(const uint8_t *p, size_t n){
+    static uint32_t since_yield;
+    if (!s_ota_open || n > s_length - s_written || esp_ota_write(s_ota, p, n) != ESP_OK) return false;
+    s_written += (uint32_t)n;
+    since_yield += (uint32_t)n;
+    if (since_yield >= 16384) { since_yield = 0; vTaskDelay(1); }   /* each erase stops the other CPU too */
+    return true;
+}
+
+void fw_owner_update_local_abort(void){
+    if (s_ota_open) esp_ota_abort(s_ota);
+    s_ota_open = false;
+    s_busy = false;
+}
+
+bool fw_owner_update_local_finish(const uint8_t packed_sha[32]){
+    uint8_t got[32];
+    bool ok = s_ota_open && s_written == s_length;
+    if (ok) {
+        s_ota_open = false;
+        ok = esp_ota_end(s_ota) == ESP_OK &&                                         /* SDK image verification */
+             hash_slot(s_target, s_length, got) && !memcmp(got, packed_sha, 32) &&     /* read-back */
+             current() && !s_pending && esp_ota_set_boot_partition(s_target) == ESP_OK;
+    }
+    fw_owner_update_local_abort();
+    {
+        char extra[48];
+        snprintf(extra, sizeof extra, "\"ok\":%s,\"bytes\":%u", ok ? "true" : "false", (unsigned)s_written);
+        fw_mem_report("web_update_write_end", extra);
+    }
+    if (ok) restart_soon();
+    return ok;
+}
+
+bool fw_owner_update_busy(void){ return s_busy; }
+
+/* A keepable image that started pending keeps itself once it has been up a
+ * minute, online, with the panel running: the same health the desk's
+ * confirmation needs, which the desk or installer may still send (it then
+ * finds the image kept). A crash or hang before that restarts it and the
+ * bootloader rolls back. */
+bool fw_owner_update_self_confirm(void){
+    if (!s_pending) return s_confirmed;
+    if (!KEEPABLE || !s_display_ok || esp_timer_get_time() < 60000000LL || !fw_wifi_link_wait_online(0)) return false;
+    if (esp_ota_mark_app_valid_cancel_rollback() != ESP_OK) return false;
+    s_pending = false;
+    s_confirmed = true;
+    fw_mem_report("update_self_confirmed", NULL);
+    return true;
+}
+
 bool fw_owner_update_start(bool display_ok){
     esp_ota_img_states_t state;
     httpd_config_t c = HTTPD_DEFAULT_CONFIG();

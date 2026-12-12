@@ -42,6 +42,7 @@
 
 #include "weather.h"
 #include "vendor_images.h"
+#include "web_update.h"
 #include "explore.h"
 
 #define HOST "api.theflightwall.com"
@@ -476,6 +477,7 @@ static void feed_task(void *arg){
         if (s_source == FW_SOURCE_VENDOR) sync_tracking();
         if (fw_store_serial() != s_store_serial) configure();
         if (!fw_wifi_link_wait_online(POLL_MS)) continue;
+        if (fw_web_update_step()) continue;                /* firmware from the website (web_update.h) */
         /* changes made in the FlightWall app: by the vendor feed's hash while
          * it answers, else once per connection and when the dashboard is
          * opened (app_settings.h) */

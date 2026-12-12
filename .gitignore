@@ -4,6 +4,9 @@
 **/package/
 *backup*.bin
 **/before.json
+# the website update signing key (installer/tools/release_update.py): back it up, never commit
+/keys/
+*.pem
 **/after.json
 # build output and fetched sources
 **/build/
@@ -18,3 +21,5 @@ runtime/firmware/sdkconfig
 runtime/firmware/sdkconfig.old
 runtime/firmware/sdkconfig.keep
 runtime/firmware/sdkconfig.safe
+# the signed website update image (installer/tools/release_update.py publish)
+!docs/firmware/*.bin

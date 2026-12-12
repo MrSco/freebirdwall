@@ -13,11 +13,12 @@
  *    storage. On an NVS error it stays offline.
  *  - Wi-Fi follows stock: it joins from stock's saved network list and
  *    starts setup mode only when that fails (wifi_link.c).
- *  - Never confirms itself. Installed as a pending OTA image, it restarts after
- *    its view window (or a deadline) so the installed bootloader rolls back to
- *    the previous known-good firmware. Only a keepable build
- *    (CONFIG_FW_KEEPABLE) is kept, and only when the owner confirms it
- *    through the keyed update service (owner_update.c).
+ *  - Installed as a pending OTA image, it restarts after its view window (or
+ *    a deadline) so the installed bootloader rolls back to the previous
+ *    known-good firmware, unless it is kept. Only a keepable build
+ *    (CONFIG_FW_KEEPABLE) is kept: when the owner confirms it through the
+ *    keyed update service, or by itself once it has been up a minute,
+ *    online, with the panel running (owner_update.c).
  *  - Never prints credentials, the SSID or response bodies.
  */
 #include <string.h>
@@ -223,17 +224,19 @@ void app_main(void){
     if(running_is_pending()){
         /* Leave the test pattern up long enough to look at it. The owner may
          * keep a keepable build meanwhile (owner_update.c): then it stays. */
-        while(esp_timer_get_time()<(int64_t)CONFIG_FW_VIEW_SECONDS*1000000&&!fw_owner_update_confirmed())
+        while(esp_timer_get_time()<(int64_t)CONFIG_FW_VIEW_SECONDS*1000000&&!fw_owner_update_confirmed()){
+            fw_owner_update_self_confirm();   /* keepable builds, once healthy for a minute */
             vTaskDelay(pdMS_TO_TICKS(500));
+        }
         snprintf(extra,sizeof extra,"\"panel_frames\":%u,\"panel_stack_free\":%u",
                  (unsigned)fw_display_frames(),(unsigned)fw_display_task_stack_free());
         fw_mem_report("view_end",extra);
         if(!fw_owner_update_confirmed()){
-            fw_state("{\"event\":\"pending_restart\",\"note\":\"never self-confirms; bootloader rolls back\"}");
+            fw_state("{\"event\":\"pending_restart\",\"note\":\"not kept; bootloader rolls back\"}");
             vTaskDelay(pdMS_TO_TICKS(2000));
             esp_restart();
         }
-        fw_state("{\"event\":\"kept\",\"note\":\"confirmed by the owner; staying up\"}");
+        fw_state("{\"event\":\"kept\",\"note\":\"confirmed; staying up\"}");
     }
     /* Stay up: the network watchdog every second (net_watch.h: a wall that
      * went deaf on a joined network restarts, log kept), and a memory report

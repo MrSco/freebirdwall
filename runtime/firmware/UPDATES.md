@@ -32,7 +32,10 @@ installed test image always rolls back to the previous firmware, exactly as
 before — the desk reports "unconfirmed". A build made with
 `CONFIG_FW_KEEPABLE` accepts the confirmation the desk sends after an upload,
 but only when it is healthy (online, panel running); a kept image no longer
-restarts at the end of its view window.
+restarts at the end of its view window. A keepable image also keeps itself
+once it has run a minute, online, with the panel running
+(`fw_owner_update_self_confirm`), so an update the wall installed by itself
+(below) needs no desk; the desk's confirmation then finds it kept.
 
 **Switching back to stock.** The stock image stays in the other slot, so no
 download is needed: `py desk/firmware_cli.py switch` asks the
@@ -146,6 +149,68 @@ busy replies to speak of and no pause in the game (measured November 16,
 Not yet: buttons for these in the owned dashboard (they need the key, so they
 belong behind the planned authenticated settings API); a stock firmware
 without the owner update service needs USB for the first owned install.
+
+## Updates from the website
+
+A wall updates itself from the project's website, with no desk and no key
+file (`main/web_update.cpp`; the dashboard's **Device › Firmware** card).
+
+**Publishing.** After `build_installer.py` and `publish_site.py`,
+`py installer/tools/release_update.py publish` puts the same unpackaged
+release image in `docs/firmware/freebirdwall-<sha12>.bin` and writes
+`docs/firmware/latest.json`:
+
+| Field | |
+| --- | --- |
+| `v`, `project` | `1`, `freebirdwall` |
+| `version` | the image's app version (git) |
+| `built` | its build time, `YYYY-MM-DDTHH:MM:SS` (from the app description) |
+| `size`, `sha256` | the image file |
+| `desc_at` | the empty descriptor's offset |
+| `path` | the image on `mrsco.github.io`, under `/freebirdwall/firmware/` |
+| `sig` | base64 DER ECDSA P-256 / SHA-256 over `freebirdwall-update-1\nversion=…\nbuilt=…\nsize=…\nsha256=…\ndesc_at=…\npath=…\n` (`shared/owner_release.c`) |
+
+The private key is `keys/update-signing.pem` in the main checkout,
+git-ignored (`release_update.py newkey` made it once); its public half is
+built into the firmware (`main/update_key.h`). Without the private key no
+wall takes a website update again (USB still works); with it, anyone could
+sign firmware every wall installs. Back it up; never commit or share it.
+
+**Checking.** 3 minutes after the wall is first online, then every 6 hours
+(30 minutes after a failure), and when the dashboard asks: GET
+`latest.json` over TLS pinned to ISRG Root X1 and Root YR (`main/pages_root.h`;
+`*.github.io` chains YR2 → Root YR, cross-signed by X1; all four ISRG roots
+do not fit the 48 KiB arena). The signature must verify against
+`update_key.h`; the image is offered only when `built` is later than the
+running image's own build time, so a newer local build is never replaced.
+
+**Installing** (the dashboard's **Install update**, or by itself when
+`owned_config.auto_update` is on, the default; an image whose install failed
+is retried by itself only a day later). Needs a keyed running image (every
+installer and desk install is): the wall's own key goes into the new image.
+
+1. The slot not running is opened as for an upload (`fw_owner_update_local_begin`:
+   refused while this image is unconfirmed or another write runs).
+2. The image comes in 128 KiB `Range` requests (status 206; a failed range
+   resumes where it stopped, four tries without progress). Each byte goes
+   through `shared/owner_pack.c`, which writes version 1 and this wall's key
+   into the descriptor at `desc_at` (refusing anything but the empty one
+   there) and remakes the checksum byte and appended SHA-256: byte for byte
+   what `tools/package_owned.py` makes (`tests/test_pack.py`).
+3. The received bytes must hash to the signed `sha256`; the SDK verifies the
+   written image; it is read back and must hash to the packed image's
+   SHA-256. Only then is the next boot selected, and the wall restarts.
+4. The new image starts pending and keeps itself after a healthy minute; a
+   crash or hang first restarts it and the bootloader rolls back.
+
+Like every Wi-Fi update it replaces a vendor firmware in the spare slot
+(above). It runs on the feed task, which stops polling for the minute or
+two it takes. The log records versions, stages and byte counts.
+
+`tests/test_release.py` signs a manifest for the release image with a
+throwaway key and checks it with the wall's own code on the desktop (the
+signed text and the source-built TLS library's ECDSA verifier), including
+that every changed field fails.
 
 ## Verification
 

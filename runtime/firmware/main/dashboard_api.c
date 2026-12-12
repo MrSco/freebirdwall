@@ -36,6 +36,7 @@
 #include "fw_logo.h"
 #include "games_server.h"
 #include "factory_reset.h"
+#include "web_update.h"
 
 #define BODY_MAX 8192
 #define PAIR_START_GAP_MS 5000
@@ -213,6 +214,38 @@ static esp_err_t factory_reset_post(httpd_req_t *req){
     if (e != ESP_OK) return error(req, "500 Internal Server Error", "could not start the reset");
     fw_mem_report("factory_reset_requested", NULL);
     return reply(req, "200 OK", "{\"status\":\"ok\",\"action\":\"reset_and_restart\",\"restart_in_seconds\":2}");
+}
+
+/* Firmware updates from the website (web_update.h). */
+static esp_err_t firmware_send(httpd_req_t *req, const char *status){
+    FwWebUpdateStatus u;
+    char b[640];
+    fw_web_update_status(&u);
+    snprintf(b, sizeof b,
+             "{\"state\":\"%s\",\"error\":\"%s\",\"running\":\"%s\",\"running_built\":\"%s\","
+             "\"available\":\"%s\",\"available_built\":\"%s\",\"newer\":%s,\"keyed\":%s,\"checked\":%u,"
+             "\"done\":%u,\"total\":%u}",
+             u.state, u.error, u.running, u.running_built, u.available, u.available_built, u.newer ? "true" : "false",
+             u.keyed ? "true" : "false", (unsigned)u.checked, (unsigned)u.done, (unsigned)u.total);
+    return reply(req, status, b);
+}
+
+static esp_err_t firmware_get(httpd_req_t *req){
+    if (!gate(req)) return ESP_OK;
+    return firmware_send(req, "200 OK");
+}
+
+static esp_err_t firmware_check(httpd_req_t *req){
+    if (!gate(req)) return ESP_OK;
+    if (!fw_web_update_check()) return error(req, "409 Conflict", "an update is being installed");
+    return firmware_send(req, "202 Accepted");
+}
+
+static esp_err_t firmware_install(httpd_req_t *req){
+    if (!gate(req)) return ESP_OK;
+    if (!fw_web_update_install()) return error(req, "409 Conflict", "no newer firmware to install, or busy");
+    fw_mem_report("web_update_requested", NULL);
+    return firmware_send(req, "202 Accepted");
 }
 
 /* ------------------------------------------------------------ work buffers */
@@ -769,6 +802,9 @@ void fw_dashboard_api_register(httpd_handle_t h){
         {.uri = "/api/pair/finish", .method = HTTP_POST, .handler = pair_finish},
         {.uri = "/api/pair/forget", .method = HTTP_POST, .handler = pair_forget},
         {.uri = "/api/factory-reset", .method = HTTP_POST, .handler = factory_reset_post},
+        {.uri = "/api/firmware", .method = HTTP_GET, .handler = firmware_get},
+        {.uri = "/api/firmware/check", .method = HTTP_POST, .handler = firmware_check},
+        {.uri = "/api/firmware/install", .method = HTTP_POST, .handler = firmware_install},
         {.uri = "/api/settings", .method = HTTP_GET, .handler = settings_get},
         {.uri = "/api/settings", .method = HTTP_PUT, .handler = settings_put},
         {.uri = "/api/settings/import", .method = HTTP_POST, .handler = settings_import},

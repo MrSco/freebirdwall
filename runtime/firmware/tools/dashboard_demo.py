@@ -176,6 +176,9 @@ class Handler(BaseHTTPRequestHandler):
                                              'changed_at': 0, 'changed': 0, 'status': 200},
             '/api/games': lambda: {'in_rotation': False, 'qr_showing': False, 'game': 'none', 'players': 0},
             '/api/log': lambda: None,
+            '/api/firmware': lambda: {'state': 'idle', 'error': '', 'running': 'demo', 'running_built': '2026-12-01T09:00:00',
+                         'available': 'demo2', 'available_built': '2026-12-12T12:00:00', 'newer': True, 'keyed': True,
+                         'checked': int(time.time()) - 600, 'done': 0, 'total': 0},
         }
         if path == '/api/log':
             return self.send(200, b'--- boot 1, reset reason 1 ---\nFWSTATE {"board_ok":true}\n', 'text/plain')
@@ -236,6 +239,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(202, {'pending': True})
         if path == '/api/stats/checkpoint':
             return self.send(200, {'ok': True})
+        if path in ('/api/firmware/check', '/api/firmware/install'):   # accepted; the demo installs nothing
+            return self.send(202, {'state': 'idle', 'error': '', 'running': 'demo', 'running_built': '2026-12-01T09:00:00',
+                                   'available': 'demo2', 'available_built': '2026-12-12T12:00:00', 'newer': True,
+                                   'keyed': True, 'checked': int(time.time()), 'done': 0, 'total': 0})
         if path == '/api/factory-reset':        # as the wall answers; the demo keeps its data
             if json.loads(raw or b'{}').get('confirm') != 'reset':
                 return self.send(400, {'error': 'send {"confirm":"reset"} to reset'})

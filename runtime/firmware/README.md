@@ -65,6 +65,7 @@ py ../net/fetch_source.py                   # once: the pinned Mbed TLS release
 idf.py -B build-keep -D SDKCONFIG=sdkconfig.keep -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.keep.defaults" build
 py ../../installer/tools/build_installer.py # the USB installer page, from build-keep/freebirdwall.bin
 py ../../installer/tools/publish_site.py    # put it on the website (docs/)
+py ../../installer/tools/release_update.py publish   # the signed update the walls fetch (docs/firmware/)
 py tools/package_owned.py --image build-keep/freebirdwall.bin --out build-keep/package   # a Wi-Fi update for one wall
 py tools/build_preview.py                   # after changing the screen code: the dashboard preview (needs Zig 0.13)
 ```

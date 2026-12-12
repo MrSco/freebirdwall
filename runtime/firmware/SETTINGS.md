@@ -120,6 +120,7 @@ keys. Each key given replaces the stored value; `null` removes it (not
 |---|---|
 | `flight_source` | `vendor` (default) or `community` (FEED.md, "Community feed") |
 | `follow_app` | bool, default true: changes made in the FlightWall app reach the wall (below, "Changes made in the app") |
+| `auto_update` | bool, default true: the wall installs new firmware from the website by itself (UPDATES.md "Updates from the website") |
 | `heartbeat_enabled` | bool, default true: the orange dot blinking in the bottom-right corner, on every screen, so a frozen panel is obvious; false hides it |
 | `scroll_speed` | `slow`, `normal` (default) or `fast`: how fast names too long for their line scroll (FLIGHT-SCREENS.md "Long text") |
 | `progress_bar` | bool, default false: a bar along the bottom of each flight card showing how far it is between its airports (FLIGHT-SCREENS.md "Progress bar") |
@@ -157,6 +158,9 @@ and settings values are never logged.
 | `POST /api/pair/start` | `{"seconds":120}`; 429 if asked again within 5 s |
 | `POST /api/pair/finish` `{"code"}` | `{"key"}`; 403 `{"error":"wrong code","tries_left"}`; 409 when no code is showing |
 | `POST /api/pair/forget` | signs every browser out |
+| `GET /api/firmware` | `{"state","error","running","running_built","available","available_built","newer","keyed","checked","done","total"}`: website updates (UPDATES.md); `state` idle/checking/downloading/installing/failed |
+| `POST /api/firmware/check` | asks for a check now → 202 with the same; 409 while installing |
+| `POST /api/firmware/install` | installs the newer firmware the last check found → 202; 409 when there is none or a write is running |
 | `POST /api/factory-reset` `{"confirm":"reset"}` | `{"status":"ok","action":"reset_and_restart","restart_in_seconds":2}`, then erases the owner's data and restarts into setup mode (SETUP.md "Factory reset"); 400 without the confirmation, 409 when one is already on its way |
 | `GET /api/settings` | `{"revision","settings","aliases":{"revision","aliases"},"feed","weather":{"source","station","status","requests","failures"},"images":{"state","installed","available","error","done","total"}}` |
 | `GET /api/weather` | the weather record held, with the feed's keys (`{}` with only `v` when none), for the preview |

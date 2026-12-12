@@ -658,6 +658,10 @@ function viewDevice(){return '<div class="grid two">'+
  card('Signed in','',
   '<p class="note" style="margin-top:4px">Up to four browsers can be signed in. The oldest is signed out when a fifth signs in.</p>'+
   '<div class="btns"><button type="button" class="btn" id="signout">Sign out this browser</button><button type="button" class="btn danger" id="signout-all">Sign out everywhere</button></div>')+
+ card('Firmware','New FreeBirdWall versions come from the project\u2019s website. The wall checks every few hours, and only installs firmware signed by the project. If a new version does not start properly, the wall goes back to this one by itself.',
+  '<p class="note" id="fw-state" style="margin-top:4px">Checking\u2026</p>'+
+  sw('owned_config.auto_update',true,'Install updates automatically')+
+  '<div class="btns"><button type="button" class="btn small" id="fw-check">Check now</button><button type="button" class="btn small" id="fw-install" hidden>Install update</button></div>')+
  card('Give this wall away','Erases your Wi\u2011Fi networks, settings, home area, sign-ins, Sync flights, airport names, FlightAware key and stats, then restarts. The wall then shows its setup QR code, ready for the new owner to join their own Wi\u2011Fi. FreeBirdWall stays installed.',
   '<div class="btns"><button type="button" class="btn danger" id="factory-reset">Factory reset</button></div>'+
   '<p class="note">To test it first, reset, then set it up on your own Wi\u2011Fi as a new owner would. Unplug it while it shows the setup QR code.</p>')+
@@ -1415,6 +1419,22 @@ function appText(a){var r={ok:'Up to date with the app',network:'Could not reach
  return r+(a.checked?' · checked '+ago(a.checked):'')+(a.changed_at?' · last change from the app '+ago(a.changed_at)+' ('+a.changed+(a.changed===1?' setting)':' settings)'):'')}
 /* opening the page asks the wall to check the app's settings (it limits how often) */
 function appAsk(){if(key)api('/api/settings/import?check=1').catch(function(){})}
+/* ------------------------------------------------------------ firmware (UPDATES.md "Updates from the website") */
+function fwDay(b){return b?b.slice(0,10):''}
+function fwText(f){var t='Installed: '+f.running+(f.running_built?' (built '+fwDay(f.running_built)+')':'')+'. ';
+ if(f.state==='downloading')return t+'Downloading '+(f.total?Math.floor(100*f.done/f.total):0)+'%\u2026 the wall restarts when it is done.';
+ if(f.state==='installing')return t+'Installing\u2026 the wall restarts in a moment.';
+ if(f.state==='checking')return t+'Checking\u2026';
+ if(f.newer)t+='Available: '+f.available+' (built '+fwDay(f.available_built)+').';
+ else if(f.checked)t+='This is the newest version.';
+ if(f.state==='failed'&&f.error)t+=' Last try: '+f.error+'.';
+ if(!f.keyed)t+=' Updates need one install with the USB installer first.';
+ return t}
+function fwLoad(again){var el=$('#fw-state');if(!el)return;
+ api('/api/firmware').then(function(f){el=$('#fw-state');if(!el)return;el.textContent=fwText(f);
+   var ib=$('#fw-install');if(ib)ib.hidden=!(f.newer&&f.keyed&&f.state!=='downloading'&&f.state!=='installing');
+   if(f.state==='downloading'||f.state==='installing'||f.state==='checking'||again){clearTimeout(fwLoad.t);fwLoad.t=setTimeout(function(){fwLoad(again>0?again-1:0)},2000)}})
+ .catch(function(e){el=$('#fw-state');if(el&&!e.status)el.textContent='The wall is restarting\u2026 reload this page in a minute.'})}
 function appLoad(){var el=$('#app-state');if(!el)return;api('/api/settings/import').then(function(a){el.textContent=appText(a)}).catch(function(){el.textContent=''})}
 function appWatch(a,t0,btn,prev){var el=$('#app-state');if(el)el.textContent=appText(a);
  if(a.pending&&Date.now()-t0<45000){setTimeout(function(){api('/api/settings/import').then(function(b){appWatch(b,t0,btn,prev)}).catch(function(){appWatch(a,t0,btn,prev)})},2000);return}
@@ -1618,6 +1638,9 @@ function wire(root){
  var so2=$('#signout',root);if(so2)so2.onclick=function(){signedOut();toast('Signed out')};
  var se=$('#signout-all',root);if(se)se.onclick=function(){if(!confirm('Sign out every browser? Each will need a new code from the wall.'))return;
    api('/api/pair/forget',{method:'POST'}).then(function(){signedOut();toast('Signed out everywhere')}).catch(failed)};
+ var fc=$('#fw-check',root);if(fc){fwLoad(0);fc.onclick=function(){api('/api/firmware/check',{method:'POST'}).then(function(){toast('Checking the website\u2026');fwLoad(5)}).catch(function(e){toast(e.message)})};
+   $('#fw-install',root).onclick=function(){if(!confirm('Install the new firmware? The wall restarts when it is done, in a minute or two. Your settings stay.'))return;
+     api('/api/firmware/install',{method:'POST'}).then(function(){toast('Downloading the update\u2026');fwLoad(3)}).catch(function(e){toast(e.message)})}}
  var fr=$('#factory-reset',root);if(fr)fr.onclick=function(){
    var t=prompt('This erases your Wi\u2011Fi, settings and stats from the wall. It cannot be undone.\n\nType RESET to confirm.');
    if(t===null)return;if(t.trim().toUpperCase()!=='RESET'){toast('Not reset: type RESET to confirm');return}
