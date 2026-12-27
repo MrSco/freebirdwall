@@ -1,5 +1,5 @@
 # Read-only access to the vendor's asset partition (LittleFS, label "spiffs",
-# 0x590000). littlefs v2.11.3 is compiled with LFS_READONLY, so no code that
+# 0x590000 or 0x591000). littlefs v2.11.3 is compiled with LFS_READONLY, so no code that
 # could program or erase flash exists in this component; the block device
 # also refuses writes. Static buffers only (LFS_NO_MALLOC).
 set(lfs "${CMAKE_CURRENT_LIST_DIR}/../../../build/deps/littlefs")

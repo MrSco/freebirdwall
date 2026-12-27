@@ -15,13 +15,19 @@ export const PARTITION_TABLE = 0x8000;
 export const VENDOR_PROJECT = 'arduino-lib-builder';
 export const OWNED_PROJECTS = ['freebirdwall', 'flightwall-owned'];   // and its name before the rename
 
-// The FlightWall mini-v1 partition table, exactly (board_check.c TABLE).
-export const EXPECTED_PARTITIONS = [
+// The FlightWall mini-v1 partition tables, exactly (board_layouts.h). The
+// second has a 4 KiB factoryprov partition taken from the start of spiffs.
+const UP_TO_APP1 = [
   { label: 'nvs', type: 1, subtype: 0x02, offset: 0x9000, size: 0x5000 },
   { label: 'otadata', type: 1, subtype: 0x00, offset: 0xe000, size: 0x2000 },
   { label: 'app0', type: 0, subtype: 0x10, offset: 0x10000, size: 0x2c0000 },
   { label: 'app1', type: 0, subtype: 0x11, offset: 0x2d0000, size: 0x2c0000 },
-  { label: 'spiffs', type: 1, subtype: 0x82, offset: 0x590000, size: 0x270000 },
+];
+export const LAYOUTS = [
+  [...UP_TO_APP1, { label: 'spiffs', type: 1, subtype: 0x82, offset: 0x590000, size: 0x270000 }],
+  [...UP_TO_APP1,
+    { label: 'factoryprov', type: 1, subtype: 0x40, offset: 0x590000, size: 0x1000 },
+    { label: 'spiffs', type: 1, subtype: 0x82, offset: 0x591000, size: 0x26f000 }],
 ];
 
 // ESP32-S3 eFuse words read through the ROM loader (DR_REG_EFUSE_BASE
@@ -65,8 +71,8 @@ export function parsePartitions(bytes) {
 }
 
 export function partitionsMatch(parts) {
-  return !!parts && parts.length === EXPECTED_PARTITIONS.length &&
-    EXPECTED_PARTITIONS.every((e, i) => ['label', 'type', 'subtype', 'offset', 'size'].every((k) => parts[i][k] === e[k]));
+  return !!parts && LAYOUTS.some((layout) => parts.length === layout.length &&
+    layout.every((e, i) => ['label', 'type', 'subtype', 'offset', 'size'].every((k) => parts[i][k] === e[k])));
 }
 
 // The app description at the start of an application image (esp_app_desc_t,

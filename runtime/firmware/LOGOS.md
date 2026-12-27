@@ -6,7 +6,8 @@ vendor application `0ab195d6…` (Ghidra 12.1.4 headless; REA rejects Xtensa).
 
 ## Assets
 
-The board's data partition labelled `spiffs` (`0x590000`, `0x270000` bytes)
+The board's data partition labelled `spiffs` (`0x590000`, `0x270000` bytes; `0x591000`,
+`0x26f000` on boards with a `factoryprov` partition)
 holds **LittleFS**: 496 airline PNGs at `/images/airlines/square/<ICAO>.png`
 (492 are 64×64, four are 60×60) plus `heli`, `light`, `smalljet` and `default`.
 The vendor mounts it with `esp_littlefs`. Owned firmware reads it with

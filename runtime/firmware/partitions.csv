@@ -1,5 +1,7 @@
 # Must match the device byte-for-byte. Read back from the board's partition
 # table at 0x8000; never flashed by this project (no repartitioning).
+# Boards with the factoryprov layout (main/board_layouts.h) run the same image:
+# the app slots are the same, and spiffs is found by its label.
 # Name,    Type, SubType, Offset,   Size
 nvs,       data, nvs,     0x9000,   0x5000
 otadata,   data, ota,     0xe000,   0x2000

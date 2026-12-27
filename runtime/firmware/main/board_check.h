@@ -19,7 +19,7 @@ typedef struct {
     int flash_octal;       /* eFuse FLASH_TYPE: 0 quad, 1 octal */
     int psram_cap;         /* eFuse PSRAM_CAP: 0 none, 1 8 MB (octal), 2 2 MB (quad) */
     int flash_mb;
-    bool partitions;       /* the FlightWall partition table, exactly */
+    bool partitions;       /* a FlightWall partition table, exactly (board_layouts.h) */
     char model[16];        /* vendor settings' display_config.model, "" if none */
 } FwBoard;
 
