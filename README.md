@@ -105,6 +105,8 @@ sign in up to four browsers this way.
 | <img src="docs/images/dashboard-sync.jpg" alt="Sync" width="260"> | **Sync:** your own trips. Add a flight, or import a calendar (`.ics`) file from a crew or calendar app. The wall counts down to departure, follows the plane in the air, shows what is next, and can show a message for home. |
 | <img src="docs/images/dashboard-stats.jpg" alt="Stats" width="260"> | **Stats:** flight-path heat map across your watch areas, Today / This week / Last 30 days views, top airports, aircraft types, airlines, rare aircraft badges, live worldwide airspace explorer, and [optional backup](#back-up-your-stats-optional). **Games:** see [below](#play-games-on-the-wall). **Device:** whether the wall follows changes you make in the FlightWall app, and its recent status messages. |
 
+On a phone the tabs are at the bottom of the screen; Airports, Sync, Games and Device are under **More**.
+
 **See it before you save it.** Display, Clock and Airports open with a live picture of the wall, drawn by the wall's own
 code: change the layout, the title, the units or an airport's name and the picture changes at once, with your wall's
 flights (or sample ones when none are nearby).
