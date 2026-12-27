@@ -33,17 +33,23 @@ typedef struct {
 static Scroll s_scroll[FW_SCROLL_LINES];
 static int s_scroll_n;
 
-static int s_px_ms = FW_SCROLL_PX_MS;
+static int s_px_ms = FW_SCROLL_PX_MS;    /* 0 = off */
+static uint32_t s_until;
 
-void fw_screen_scroll_reset(void){ s_scroll_n = 0; }
-void fw_screen_scroll_speed(int px_ms){ s_px_ms = px_ms < 10 ? 10 : px_ms > 200 ? 200 : px_ms; }
+void fw_screen_scroll_reset(void){ s_scroll_n = 0; s_until = 0; }
+void fw_screen_scroll_speed(int px_ms){ s_px_ms = px_ms <= 0 ? 0 : px_ms < 10 ? 10 : px_ms > 200 ? 200 : px_ms; }
+void fw_screen_scroll_until(uint32_t ms){ s_until = ms; }
+
+static uint32_t line_pass_ms(int text_w, int box_w){
+    int over = text_w - box_w;
+    return FW_SCROLL_HOLD_MS + (uint32_t)(over > 0 ? over : 0) * (uint32_t)s_px_ms + FW_SCROLL_END_MS;
+}
 
 uint32_t fw_screen_scroll_pass_ms(void){
     uint32_t most = 0;
     int i;
     for (i = 0; i < s_scroll_n; ++i) {
-        int over = s_scroll[i].width - s_scroll[i].e.w;
-        uint32_t t = FW_SCROLL_HOLD_MS + (uint32_t)(over > 0 ? over : 0) * (uint32_t)s_px_ms + FW_SCROLL_END_MS;
+        uint32_t t = line_pass_ms(s_scroll[i].width, s_scroll[i].e.w);
         if (t > most) most = t;
     }
     return most;
@@ -53,9 +59,9 @@ int fw_screen_scroll_count(void){ return s_scroll_n; }
 int fw_scroll_offset(int text_w, int box_w, uint32_t ms){
     int over = text_w - box_w;
     uint32_t move, t;
-    if (over <= 0) return 0;
+    if (over <= 0 || !s_px_ms) return 0;
     move = (uint32_t)over * (uint32_t)s_px_ms;
-    t = ms % (FW_SCROLL_HOLD_MS + move + FW_SCROLL_END_MS);
+    t = ms % line_pass_ms(text_w, box_w);
     if (t < FW_SCROLL_HOLD_MS) return 0;
     t -= FW_SCROLL_HOLD_MS;
     return t < move ? (int)(t / (uint32_t)s_px_ms) : over;
@@ -89,7 +95,8 @@ bool fw_screen_scroll_tick(const FwSurface *s, uint32_t ms){
     int i;
     for (i = 0; i < s_scroll_n; ++i) {
         Scroll *l = &s_scroll[i];
-        int off = fw_scroll_offset(l->width, l->e.w, ms);
+        uint32_t pass = line_pass_ms(l->width, l->e.w);
+        int off = s_until && ms / pass * pass + pass > s_until ? 0 : fw_scroll_offset(l->width, l->e.w, ms);
         if (off == l->offset) continue;
         l->offset = off;
         draw_clipped(s, &l->e, l->text, l->color, l->width, off);
@@ -100,7 +107,7 @@ bool fw_screen_scroll_tick(const FwSurface *s, uint32_t ms){
 
 /* Every full screen starts here: what scrolled belongs to the last one. */
 static void begin(const FwSurface *s){
-    s_scroll_n = 0;
+    fw_screen_scroll_reset();
     fw_clear(s);
 }
 
@@ -132,7 +139,20 @@ const FwElement *fw_layout_mini(const char *name, int *count){
 void fw_screen_element_text(const FwSurface *s, const FwElement *e, const char *text, FwRgb color){
     int w = fw_text_glyph_count(text) * FW_FONT_ADVANCE;
     int x = e->right ? e->x + e->w - w : e->x;
-    if (!e->right && w > e->w) {                 /* owned: too wide, so clipped, and it scrolls */
+    if (!e->right && w > e->w + FW_LINE_SLACK && !s_px_ms) {     /* owned: scrolling off, so cut with "..." as stock cuts slots */
+        char cut[FW_FLIGHT_TEXT_MAX];
+        int keep = (e->w + FW_LINE_SLACK) / FW_FONT_ADVANCE - 3, n = 0;
+        const char *p = text;
+        size_t len;
+        while (n < keep && fw_text_next_glyph(&p, NULL) >= 0) ++n;
+        len = (size_t)(p - text);
+        while (len && text[len - 1] == ' ') --len;
+        snprintf(cut, sizeof cut, "%.*s...", (int)len, text);
+        text = cut;
+        fw_text_draw_bg(s, e->x, e->y + (e->h - FW_FONT_LINE) / 2, text, color, black, 1);
+        return;
+    }
+    if (!e->right && w > e->w + FW_LINE_SLACK) {                 /* owned: too wide, so clipped, and it scrolls */
         if (s_scroll_n < FW_SCROLL_LINES) {
             Scroll *l = &s_scroll[s_scroll_n++];
             l->e = *e;

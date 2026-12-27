@@ -153,8 +153,9 @@ int main(int argc, char **argv){
         printf("],\"weather\":[%s,%d,%d,%d,%d,%d],\"station\":", d.weather_enabled ? "true" : "false", d.weather_layout,
                d.temp_unit, d.wind_unit, d.vis_unit, d.ceil_unit);
         js(d.weather_station);
-        printf(",\"enabled\":%s,\"has_sleep\":%s,\"sleep\":[%d,%d,%d],\"scroll\":%u}\n", d.display_enabled ? "true" : "false",
-               d.has_sleep ? "true" : "false", d.sleep_start_min, d.sleep_end_min, d.sleep_percent, (unsigned)d.scroll_px_ms);
+        printf(",\"enabled\":%s,\"has_sleep\":%s,\"sleep\":[%d,%d,%d],\"scroll\":%u,\"shorter\":[%d,%d,%d,%d]}\n", d.display_enabled ? "true" : "false",
+               d.has_sleep ? "true" : "false", d.sleep_start_min, d.sleep_end_min, d.sleep_percent, (unsigned)d.scroll_px_ms,
+               d.scroll_off, d.airline_first_word, d.hide_maker, d.trk_degree);
     } else {
         return 2;
     }

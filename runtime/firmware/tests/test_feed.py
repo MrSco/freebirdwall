@@ -315,6 +315,11 @@ def test_display(exe, tmp):
     for word, ms in (('slow', 80), ('normal', 40), ('fast', 20), ('warp', 40)):
         e = run(exe, tmp, 'display', json.dumps(dict(CONFIG, owned_config={'scroll_speed': word})))
         check(e['scroll'] == ms, 'display: scroll speed %s -> %d ms a pixel (%r)' % (word, ms, e['scroll']))
+    check(d['shorter'] == [0, 0, 0, 0], 'display: shorter lines are all off by default %r' % d['shorter'])
+    for i, (key, value) in enumerate((('scroll_speed', 'off'), ('airline_first_word', True), ('hide_aircraft_maker', True),
+                                      ('heading_degree_sign', True))):
+        e = run(exe, tmp, 'display', json.dumps(dict(CONFIG, owned_config={key: value})))
+        check(e['shorter'] == [int(k == i) for k in range(4)], 'display: %s alone %r' % (key, e['shorter']))
     check(d['has'] and (d['alt'], d['vel'], d['vr'], d['dist'], d['cardinal']) == (1, 2, 3, 2, True), 'display: units %r' % d)
     check(d['title'] == 1 and d['layout'] == 'LARGE_LOGO' and d['loading'] == 'CLOCK' and d['dwell'] == 5000, 'display: text')
     check(d['max'] == 2 and d['border'] and d['border_percent'] == 30 and d['brightness'] == 15, 'display: frame')

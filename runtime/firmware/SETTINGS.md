@@ -122,7 +122,10 @@ keys. Each key given replaces the stored value; `null` removes it (not
 | `follow_app` | bool, default true: changes made in the FlightWall app reach the wall (below, "Changes made in the app") |
 | `auto_update` | bool, default true: the wall installs new firmware from the website by itself (UPDATES.md "Updates from the website") |
 | `heartbeat_enabled` | bool, default true: the orange dot blinking in the bottom-right corner, on every screen, so a frozen panel is obvious; false hides it |
-| `scroll_speed` | `slow`, `normal` (default) or `fast`: how fast names too long for their line scroll (FLIGHT-SCREENS.md "Long text") |
+| `scroll_speed` | `slow`, `normal` (default) or `fast`: how fast names too long for their line scroll; `off`: they end with `...` instead (FLIGHT-SCREENS.md "Long text") |
+| `airline_first_word` | bool, default false: an airline still too long when abbreviated shows its first word alone, `Virgin` (FLIGHT-SCREENS.md "Long text") |
+| `hide_aircraft_maker` | bool, default false: airliners and business jets without their maker, `737-800` (FLIGHT-SCREENS.md "Long text") |
+| `heading_degree_sign` | bool, default false: the heading as `Trk:225°` instead of `Trk:225deg` |
 | `progress_bar` | bool, default false: a bar along the bottom of each flight card showing how far it is between its airports (FLIGHT-SCREENS.md "Progress bar") |
 | `tracking_source` | `community` (default) or `aeroapi`: where tracked flights' times come from on the community source (FEED.md, "Tracked flights on the community source") |
 | `weather_station` | 3–4 capitals and digits, or `""` (default) for the station nearest the first area (WEATHER.md) |
@@ -177,14 +180,15 @@ and settings values are never logged.
 
 `main/dashboard.html`, one page (the areas map loads OpenStreetMap; DASHBOARD.md), dark or
 light with the device setting,
-built for a phone first: one column and a four-across tab grid on a phone, two columns
-on a wide screen. Tabs: **Display**, **Clock**, **Flights** (areas, aircraft,
-airlines, tracked flights), **Airports** (airport names, your airports),
+built for a phone first: one column and a tab bar at the bottom on a phone, two columns
+and one bar at the top on a wide screen (DASHBOARD.md "Navigation"). Tabs:
+**Display**, **Flights** (areas, aircraft,
+airlines, tracked flights), **Clock**,
 **Stats** (flights seen: today, top airlines, 48 hours, 31 days; ANALYTICS.md),
-**Games**, **Device** (feed state, the FlightWall app, console, sign out). Display, Clock and
+**Airports** (airport names, your airports), **Sync**, **Games**, **Device** (feed state, the FlightWall app, console, sign out). Display, Clock and
 Airports open with a preview of the wall (DASHBOARD.md "Preview"); areas are edited on a
 map (DASHBOARD.md "Areas map"). Changes collect in a
-bar at the bottom (**Save** / **Discard**); Save sends only the keys that
+bar at the bottom (**Save** / **Discard**; above the tab bar on a phone); Save sends only the keys that
 changed, trimmed to what the firmware accepts (vendor documents carry other
 keys and use −1 for unset limits). A refused value is outlined and scrolled
 into view. Speeds are shown in knots and stored in m/s. Games work without

@@ -248,6 +248,12 @@ def test_owned(exe, tmp):
     d = ok(exe, tmp, {'owned_config': {'scroll_speed': 'slow'}}, 'owned: scroll speed', current=cur)
     check(d['owned_config'].get('scroll_speed') == 'slow', 'owned: scroll_speed saved %r' % d)
     bad(exe, tmp, {'owned_config': {'scroll_speed': 3}}, 'owned_config.scroll_speed', 'owned: scroll speed is a word')
+    d = ok(exe, tmp, {'owned_config': {'scroll_speed': 'off'}}, 'owned: scrolling off', current=cur)
+    check(d['owned_config'].get('scroll_speed') == 'off', 'owned: scrolling off saved %r' % d)
+    for key in ('airline_first_word', 'hide_aircraft_maker', 'heading_degree_sign'):
+        d = ok(exe, tmp, {'owned_config': {key: True}}, 'owned: ' + key, current=cur)
+        check(d['owned_config'].get(key) is True, 'owned: %s saved %r' % (key, d))
+        bad(exe, tmp, {'owned_config': {key: 'yes'}}, 'owned_config.' + key, 'owned: %s is a bool' % key)
     for enabled in (False, True, None):
         d = ok(exe, tmp, {'owned_config': {'heartbeat_enabled': enabled}}, 'owned: heartbeat', current=cur)
         check(d['owned_config'].get('heartbeat_enabled') == enabled, 'owned: heartbeat saved/reset %r' % d)

@@ -42,7 +42,10 @@ void fw_screen_element_text(const FwSurface *s, const FwElement *e, const char *
 #define FW_SCROLL_PX_MS 40             /* default 25 px/s: a pixel per 40 ms panel pass */
 #define FW_SCROLL_END_MS 1000
 /* Pixel time, from the owner's scroll_speed (20, 40 or 80 ms). */
-void fw_screen_scroll_speed(int px_ms);
+void fw_screen_scroll_speed(int px_ms);   /* 0 = off: a line too long ends with "..." and stays still */
+/* The card goes ms after it was drawn: a line starts another pass only when
+ * it can finish it by then. 0 (every new screen) = no end known. */
+void fw_screen_scroll_until(uint32_t ms);
 int fw_scroll_offset(int text_w, int box_w, uint32_t ms);
 /* How long the card on screen needs for its longest line to scroll through
  * once and rest at its end; 0 when nothing scrolls. The rotation keeps the

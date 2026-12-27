@@ -15,7 +15,7 @@ keeps everything the wall already does, needs no subscription, and adds:
 - **Your trips on the wall (Sync).** Add your flights or import a calendar file, and the wall shows the trip and follows the plane while it is in the air.
 - **Tracked flights**, with real times when you add a FlightAware key.
 - **Analytics & Stats** of the planes your wall has seen, computed on the wall itself — a flight-path heat map across all your watch areas, top departure & arrival airports, most common aircraft types, airlines breakdown, rare aircraft badges, an **Explore anywhere** live map, **Share cards** that never show where you live, and optional automatic backups to a computer or NAS on your Wi-Fi — plus **extra clocks** and **your own airport names**.
-- **Names that fit.** Long airline and airport names are shortened, and scroll if they are still too long.
+- **Names that fit.** Long airline and airport names are shortened, and scroll if they are still too long. Prefer less movement? Turn scrolling off, or choose one-word airline names and aircraft without their maker.
 - **Weather on the wall.** Live METAR [weather](#weather-and-your-flight-card) when no planes are overhead (Simple,
   Summary or raw METAR), from the station nearest you or one you choose, in your units, on the free flight data too.
   It can also take a turn **between flights**, and so can the clock.
@@ -100,10 +100,12 @@ sign in up to four browsers this way.
 
 | | |
 |---|---|
-| <img src="docs/images/dashboard-display.jpg" alt="Display settings, with the live preview of the wall" width="260"> | **Display:** a live preview of the wall, what each flight shows, brightness and sleep hours, and how fast long names scroll. **Clock:** time zones, 12 or 24 hours, and up to two extra cities. **Airports:** rename airports the way you say them ("Kennedy" instead of "John F Kennedy Intl"). |
+| <img src="docs/images/dashboard-display.jpg" alt="Display settings, with the live preview of the wall" width="260"> | **Display:** a live preview of the wall, what each flight shows, brightness and sleep hours, and how long names are shortened and scroll. **Clock:** time zones, 12 or 24 hours, and up to two extra cities. **Airports:** rename airports the way you say them ("Kennedy" instead of "John F Kennedy Intl"). |
 | <img src="docs/images/dashboard-flights.jpg" alt="The areas the wall watches, on a map" width="260"> | **Flights:** where flight data comes from (the FlightWall service or the free community services), the areas the wall watches (on a map), which aircraft to show, and **tracked flights**: flights followed wherever they are. |
 | <img src="docs/images/dashboard-sync.jpg" alt="Sync" width="260"> | **Sync:** your own trips. Add a flight, or import a calendar (`.ics`) file from a crew or calendar app. The wall counts down to departure, follows the plane in the air, shows what is next, and can show a message for home. |
 | <img src="docs/images/dashboard-stats.jpg" alt="Stats" width="260"> | **Stats:** flight-path heat map across your watch areas, Today / This week / Last 30 days views, top airports, aircraft types, airlines, rare aircraft badges, live worldwide airspace explorer, and [optional backup](#back-up-your-stats-optional). **Games:** see [below](#play-games-on-the-wall). **Device:** whether the wall follows changes you make in the FlightWall app, and its recent status messages. |
+
+On a phone the tabs are at the bottom of the screen; Airports, Sync, Games and Device are under **More**.
 
 **See it before you save it.** Display, Clock and Airports open with a live picture of the wall, drawn by the wall's own
 code: change the layout, the title, the units or an airport's name and the picture changes at once, with your wall's

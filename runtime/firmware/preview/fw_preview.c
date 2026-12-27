@@ -225,11 +225,14 @@ EXPORT(pv_settings) void pv_settings(const char *json){
     s_st.vr_format = d->vr_format;
     s_st.trk_format = d->trk_format;
     memcpy(s_st.slots, d->slots, sizeof s_st.slots);
+    s_st.airline_first_word = d->airline_first_word;   /* owned: shorter lines */
+    s_st.hide_maker = d->hide_maker;
+    s_st.trk_degree = d->trk_degree;
     s_frame.border = d->border;
     s_frame.border_percent = d->border_percent;
     s_frame.indicator = false;
     fw_rotation_init(&s_rot, d->max_flights, d->dwell_ms);
-    fw_screen_scroll_speed(d->scroll_px_ms ? d->scroll_px_ms : FW_SCROLL_PX_MS);
+    fw_screen_scroll_speed(d->scroll_off ? 0 : d->scroll_px_ms ? d->scroll_px_ms : FW_SCROLL_PX_MS);
     memset(&s_clock, 0, sizeof s_clock);
     s_clock.zone.standard_offset_min = d->utc_offset_min;
     s_clock.zone.dst_rule = dst_rule(d->dst_rule);
@@ -271,7 +274,7 @@ EXPORT(pv_power) int pv_power(int what){
 
 /* ------------------------------------------------------------ flights */
 
-static FwFeedFrame s_live;
+static FwFeedFrame s_live, s_next;       /* on screen; the page's last list, taken by pv_step */
 static int s_fresh;
 
 static void str(char *out, size_t cap, const cJSON *o, const char *key){
@@ -290,11 +293,11 @@ static bool flag(const cJSON *o, const char *key){ return cJSON_IsTrue(cJSON_Get
  * as GET /api/flights gives them (dashboard_api.c). */
 EXPORT(pv_flights) void pv_flights(const char *json){
     cJSON *root = cJSON_Parse(json), *a;
-    memset(&s_live, 0, sizeof s_live);
+    memset(&s_next, 0, sizeof s_next);
     cJSON_ArrayForEach(a, cJSON_GetObjectItemCaseSensitive(root, "flights")) {
-        FwFlight *f = &s_live.flights[s_live.count];
+        FwFlight *f = &s_next.flights[s_next.count];
         const char *sts;
-        if (s_live.count >= FW_FEED_MAX_FLIGHTS) break;
+        if (s_next.count >= FW_FEED_MAX_FLIGHTS) break;
         fw_flight_init(f);
         str(f->icao, sizeof f->icao, a, "icao"); str(f->cs, sizeof f->cs, a, "cs"); str(f->reg, sizeof f->reg, a, "reg");
         f->alt_b = num(a, "alt_b"); f->alt_g = num(a, "alt_g"); f->vel = num(a, "vel");
@@ -316,10 +319,10 @@ EXPORT(pv_flights) void pv_flights(const char *json){
         str(f->conf, sizeof f->conf, a, "conf"); str(f->dep, sizeof f->dep, a, "dep"); str(f->arr, sizeof f->arr, a, "arr");
         str(f->over, sizeof f->over, a, "over"); str(f->tft, sizeof f->tft, a, "tft");
         f->trk_gnd = flag(a, "trk_gnd"); f->trk_metrics = flag(a, "trk_metrics");
-        ++s_live.count;
+        ++s_next.count;
     }
-    s_live.tracked = flag(root, "tracked");
-    s_live.overflow = (int)(isnan(num(root, "overflow")) ? 0 : num(root, "overflow"));
+    s_next.tracked = flag(root, "tracked");
+    s_next.overflow = (int)(isnan(num(root, "overflow")) ? 0 : num(root, "overflow"));
     cJSON_Delete(root);
     s_fresh = 1;                         /* like a new feed response: the rotation carries on */
 }
@@ -329,7 +332,7 @@ EXPORT(pv_flights) void pv_flights(const char *json){
 enum { PV_LIVE, PV_EMPTY, PV_CLOCK };
 enum LiveMode { LiveNone, LiveRotation, LiveTracked, LiveEmpty, LiveClock };
 static int s_want = PV_LIVE, s_mode = LiveNone;
-static uint32_t s_now, s_card_at;
+static uint32_t s_now, s_card_at, s_card_turn;
 static int s_trk_flight, s_trk_page_i, s_trk_pages_n;
 static uint8_t s_trk_pages[FW_TRACK_MAX_PAGES];
 static uint32_t s_trk_since;
@@ -338,12 +341,19 @@ static uint32_t s_trk_since;
  * template, 2 the clock. */
 EXPORT(pv_mode) void pv_mode(int m){ s_want = m; s_enter = 1; }
 
-static void card_drawn(void){ s_card_at = s_now; }
-static void card_hold(FwRotation *r){
-    uint32_t pass = fw_screen_scroll_pass_ms();
-    r->extra_ms = pass > r->dwell_ms ? pass - r->dwell_ms : 0;
+static void card_begin(uint32_t turn){
+    if (!turn || turn != s_card_turn) s_card_at = s_now;
+    s_card_turn = turn;
 }
 static void card_scroll(void){ if (fw_screen_scroll_count()) fw_screen_scroll_tick(&S, s_now - s_card_at); }
+static void card_lines(FwRotation *r){
+    fw_screen_scroll_until(fw_rotation_hold(r, s_card_at, fw_screen_scroll_pass_ms()));
+    card_scroll();
+}
+static bool card_busy(void){
+    uint32_t pass = fw_screen_scroll_pass_ms();
+    return pass && s_now - s_card_at < pass;
+}
 
 static void clock_refresh(void){
     FwClockFrame f;
@@ -449,9 +459,10 @@ static void live_empty(bool enter){
 static void tracked_draw(void){
     const FwFlight *f = &s_live.flights[s_trk_flight];
     if (!is_shown(f)) load_logo(f);
+    card_begin(s_trk_since);
     fw_screen_tracked(&S, &s_st, f, s_trk_pages[s_trk_page_i], (int64_t)s_unix, s_shown_logo);
+    card_scroll();
     fw_screen_frame(&S, &s_frame);
-    card_drawn();
 }
 
 static void tracked_start(int flight){
@@ -522,7 +533,8 @@ static void rotation_tick(bool redraw_anyway){
         uint32_t cycle = (uint32_t)(slots > 0 ? slots : 1) * s_rot.dwell_ms;
         if (cycle < 20000) cycle = 20000;
         if ((s_disp.clock_in_rotation || s_disp.weather_in_rotation) && show == FW_SHOW_FLIGHT &&
-            (int32_t)(s_now - s_break_last) >= (int32_t)cycle && (redraw || slots < 2) && break_next(BreakNone)) {
+            (int32_t)(s_now - s_break_last) >= (int32_t)cycle &&
+            (s_rot.since != s_card_turn || (slots < 2 && !card_busy())) && break_next(BreakNone)) {
             s_rot.dirty = true;
             return;
         }
@@ -537,10 +549,10 @@ static void rotation_tick(bool redraw_anyway){
     }
     if (show == FW_SHOW_FLIGHT && f) {
         if (!is_shown(f)) load_logo(f);
+        card_begin(s_rot.since);
         fw_screen_flight(&S, &s_st, f, s_shown_logo);
+        card_lines(&s_rot);
         fw_screen_frame(&S, &s_frame);
-        card_drawn();
-        card_hold(&s_rot);
     } else if (show == FW_SHOW_TOO_MANY) {
         fw_screen_too_many(&S, &s_frame, more);
     }
@@ -550,12 +562,13 @@ static void rotation_tick(bool redraw_anyway){
  * unix_s; returns 1 when the frame changed. */
 EXPORT(pv_step) int pv_step(uint32_t now_ms, double unix_s){
     int mode;
-    bool enter = s_enter, fresh = s_fresh;
+    bool enter = s_enter, fresh;
     s_now = now_ms;
     s_unix = unix_s;
     s_changed = 0;
     s_enter = 0;
-    s_fresh = 0;
+    fresh = s_fresh && (enter || s_break != BreakNone || (s_mode != LiveRotation && s_mode != LiveTracked) || !card_busy());
+    if (fresh) { s_live = s_next; s_fresh = 0; }
     if (enter) {
         fw_screen_scroll_reset();
         s_shown_al[0] = 0;              /* draw the logo afresh */
@@ -564,6 +577,7 @@ EXPORT(pv_step) int pv_step(uint32_t now_ms, double unix_s){
          : s_live.tracked ? LiveTracked : LiveRotation;
     if (mode != s_mode || enter) {
         s_mode = mode;
+        s_card_turn = 0;
         s_break = BreakNone;
         s_break_last = s_now;
         if (mode == LiveRotation) {

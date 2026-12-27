@@ -389,15 +389,27 @@ void sample(FwFlight *f, const char *icao, const char *cs, const char *al, const
 
 /* When the card now on screen was drawn: its long lines scroll from then
  * (fw_screen_scroll_tick, FLIGHT-SCREENS.md "Long text"). */
-uint32_t s_card_at;
+uint32_t s_card_at, s_card_turn;
 uint32_t ms_now32(){ return (uint32_t)(esp_timer_get_time() / 1000); }
-void card_drawn(){ s_card_at = ms_now32(); }
-/* A rotation keeps a card until its longest line has scrolled through once. */
-void card_hold(FwRotation *r){
-    uint32_t pass = fw_screen_scroll_pass_ms();
-    r->extra_ms = pass > r->dwell_ms ? pass - r->dwell_ms : 0;
+/* A card is about to be drawn, in the turn (a rotation slot, a tracked page)
+ * that began at turn; 0 = the panel showed something else before. The same
+ * turn's card again (new numbers, its logo) goes on scrolling where it was. */
+void card_begin(uint32_t turn){
+    if (!turn || turn != s_card_turn) s_card_at = ms_now32();
+    s_card_turn = turn;
 }
 void card_scroll(const FwSurface *s){ if (fw_screen_scroll_count()) fw_screen_scroll_tick(s, ms_now32() - s_card_at); }
+/* The card's text is on s: a rotation keeps it until its longest line has
+ * scrolled through once; its lines go where their scrolling had got to. */
+void card_lines(const FwSurface *s, FwRotation *r){
+    fw_screen_scroll_until(fw_rotation_hold(r, s_card_at, fw_screen_scroll_pass_ms()));
+    card_scroll(s);
+}
+/* A long line of the card on screen has not shown its end yet. */
+bool card_busy(){
+    uint32_t pass = fw_screen_scroll_pass_ms();
+    return pass && ms_now32() - s_card_at < pass;
+}
 
 void rotation_refresh(const FwSurface *s){
     static const FwFrame frame = {false, 50, false};   /* owner: border off */
@@ -408,10 +420,10 @@ void rotation_refresh(const FwSurface *s){
     if (!redraw) { card_scroll(s); return; }
     if (show == FW_SHOW_FLIGHT && f) {
         if (std::strcmp(s_logo_code, logo_key(f)) != 0) load_logo(logo_key(f));
+        card_begin(s_rotation.since);
         fw_screen_flight(s, &s_flight_settings, f, shown_logo());
+        card_lines(s, &s_rotation);
         fw_screen_frame(s, &frame);
-        card_drawn();
-        card_hold(&s_rotation);
     } else if (show == FW_SHOW_TOO_MANY) {
         fw_screen_too_many(s, &frame, more);
     }
@@ -482,11 +494,14 @@ void live_settings(){
     s_live_settings.vr_format = d->vr_format;
     s_live_settings.trk_format = d->trk_format;
     std::memcpy(s_live_settings.slots, d->slots, sizeof s_live_settings.slots);
+    s_live_settings.airline_first_word = d->airline_first_word;   /* owned: shorter lines */
+    s_live_settings.hide_maker = d->hide_maker;
+    s_live_settings.trk_degree = d->trk_degree;
     s_live_frame.border = d->border;
     s_live_frame.border_percent = d->border_percent;
     s_live_frame.indicator = false;
     fw_rotation_init(&s_live_rotation, d->max_flights, d->dwell_ms);
-    fw_screen_scroll_speed(d->scroll_px_ms ? d->scroll_px_ms : FW_SCROLL_PX_MS);
+    fw_screen_scroll_speed(d->scroll_off ? 0 : d->scroll_px_ms ? d->scroll_px_ms : FW_SCROLL_PX_MS);
     std::memset(&s_clock_config, 0, sizeof s_clock_config);
     s_clock_config.zone.standard_offset_min = d->utc_offset_min;
     s_clock_config.zone.dst_rule = dst_rule(d->dst_rule);
@@ -646,12 +661,13 @@ void live_empty(const FwSurface *s, bool enter){
 void live_tracked_draw(const FwSurface *s){
     const FwFlight *f = &s_live.flights[s_trk_flight];
     if (std::strcmp(s_logo_code, logo_key(f)) != 0) load_logo(logo_key(f));
+    card_begin(s_trk_since);
     draw_atomic(s, [&](const FwSurface *dst){
         fw_screen_tracked(dst, &s_live_settings, f, s_trk_pages[s_trk_page_i], (int64_t)std::time(nullptr),
                           shown_logo());
+        card_scroll(dst);
         fw_screen_frame(dst, &s_live_frame);
     });
-    card_drawn();
 }
 
 void live_tracked_start(int flight){
@@ -745,7 +761,7 @@ void live_rotation_tick(const FwSurface *s){
         if (!s_break_last) s_break_last = now;
         if ((d->clock_in_rotation || d->weather_in_rotation) && show == FW_SHOW_FLIGHT &&
             (int32_t)(now - s_break_last) >= (int32_t)cycle &&
-            (redraw || slots < 2) && break_next(s, BreakNone, now)) {
+            (s_live_rotation.since != s_card_turn || (slots < 2 && !card_busy())) && break_next(s, BreakNone, now)) {
             s_live_rotation.dirty = true;            /* drawn when the break ends */
             s_logo_hold_at = 0;
             return;
@@ -788,13 +804,13 @@ void live_rotation_tick(const FwSurface *s){
         s_live_redraw = false;
         s_live_frame.indicator = s_live_rotation.indicator;
         if (std::strcmp(s_logo_code, k) != 0) load_logo(k);
+        card_begin(s_live_rotation.since);
         draw_atomic(s, [&](const FwSurface *dst){
             fw_screen_flight(dst, &s_live_settings, f, shown_logo());
+            card_lines(dst, &s_live_rotation);
             fw_screen_frame(dst, &s_live_frame);
         });
         s_live_card_shown = true;
-        card_drawn();
-        card_hold(&s_live_rotation);
         logo_ahead(fw_rotation_next(&s_live_rotation));
     } else if (show == FW_SHOW_TOO_MANY) {
         s_logo_hold_at = 0;
@@ -827,7 +843,10 @@ bool live_step(const FwSurface *s, bool enter){
         live_settings();                                 /* first time, or edited on the dashboard */
         enter = true;
     }
-    fresh = fw_feed_serial() != s_live_serial;
+    /* New flights wait while a long line shows for the first time: a plane that
+     * has just left the area would take its card away in the middle of it. */
+    fresh = fw_feed_serial() != s_live_serial &&
+            (enter || s_break != BreakNone || (s_live_mode != LiveRotation && s_live_mode != LiveTracked) || !card_busy());
     if (fresh) {
         s_live_serial = fw_feed_copy(&s_live);
         s_live_ready = true;
@@ -837,6 +856,7 @@ bool live_step(const FwSurface *s, bool enter){
     if (mode != LiveEmpty && s_wxs && s_break != BreakWeather) weather_release();   /* flights again: the weather's memory back */
     if (mode != s_live_mode || enter) {
         s_live_mode = mode;
+        s_card_turn = 0;
         s_live_card_shown = false;
         s_logo_hold_at = 0;
         if (mode == LiveRotation) {
@@ -970,6 +990,7 @@ void sync_draw(const FwSurface *s, uint32_t now){
         draw_atomic(s, [&](const FwSurface *dst){
             fw_screen_sync_active(dst, &s_live_settings, &s_sv.active, s_sync_has_live ? &s_sync_live : nullptr,
                                   s_sync_has_live ? &lv : nullptr, s_sv.message, page, s_sync_sub, t, shown_logo());
+            card_scroll(dst);
             fw_screen_frame(dst, &s_live_frame);
         });
     }
@@ -1017,7 +1038,7 @@ bool sync_step(const FwSurface *s, bool enter){
         uint32_t slot = s_live_settings_ready ? s_live_display.dwell_ms : 3000;
         if (now - s_sync_next_since >= (slot > 500 ? slot : 500)) { ++s_sync_next; s_sync_next_since = now; s_sync_drawn = false; }
     }
-    if (enter || !s_sync_drawn || (s_logo_pending && !fw_big_busy())) { sync_draw(s, now); card_drawn(); }
+    if (enter || !s_sync_drawn || (s_logo_pending && !fw_big_busy())) { card_begin(enter ? 0 : s_sync_sub_since); sync_draw(s, now); }
     else card_scroll(s);
     return true;
 }

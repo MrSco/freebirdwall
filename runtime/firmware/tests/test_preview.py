@@ -116,6 +116,17 @@ def scenarios():
                                                                                          'heading3': 'destination'}}}}),
           {'flights': {'flights': [nz], 'overflow': 0}}, dumps=(0, 3000))
     scene('short_airline', settings(), {'flights': {'flights': [nz], 'overflow': 0}}, dumps=(0,))
+    # issue 8: shorter lines, and scrolling off
+    rob = [flight('VOZ123', 'VOZ', 'Virgin Australia', 'BNE', 'SYD', 'Brisbane Intl', 'Sydney Kingsford Smith Intl',
+                  'Boeing 737-800', trk=225, vr=6.1),
+           flight('NOZ1', 'NOZ', 'Norwegian Air Shuttle', 'OSL', 'BGO', 'Oslo Gardermoen', 'Bergen Flesland',
+                  'Boeing 787-9 Dreamliner', trk=225, vr=6.1)]
+    degrees = {'alt_b_unit': 'feet', 'vel_unit': 'knots', 'vr_unit': 'fpm', 'trk_unit': 'degrees', 'dist_unit': 'miles'}
+    for name, owned in (('shorter_off', {}), ('shorter_on', {'airline_first_word': True, 'hide_aircraft_maker': True,
+                                                             'heading_degree_sign': True, 'scroll_speed': 'off'})):
+        scene(name, settings(layout_template='TECHNICAL', metric_display=degrees, owned=owned),
+              {'flights': {'flights': rob, 'overflow': 0}}, dumps=(0, 6000))
+    scene('scroll_off', settings(owned={'scroll_speed': 'off'}), fl, *logos)
     # silhouettes: no airline logo, so the type's family is drawn
     nologo = [dict(f, al_code='ZZZ', ac_type=t) for f, t in zip(FLIGHTS, ('A320', 'A321', 'B744'))]
     scene('silhouette', settings(flight_display_speed='fast'), {'flights': {'flights': nologo, 'overflow': 0}},
@@ -165,6 +176,45 @@ def scenarios():
     return out
 
 
+def check_first_card(host, tmp):
+    """A plane stays until its long line has shown its end, whatever the feed does meanwhile
+    (issue 8): the same list again, the plane gone from it, or an empty list. Returns the checks made."""
+    pair, box = FLIGHTS[:2], slice(52 * 128 * 4, 62 * 128 * 4)      # Fort Lauderdale Hollywood, on the last line
+    name = slice(0, 14 * 128 * 4)
+    full = 26                                                       # its 150 px in the 124 px box
+    checks = 0
+
+    def play(key, owned, at, after, until=6000):
+        cmds = [settings(owned=owned), {'flights': {'flights': pair, 'overflow': 0}}]
+        for t in range(0, until, 40):
+            if t == at:
+                cmds.append({'flights': {'flights': after, 'overflow': 0}})
+            cmds += [{'step': [t, NOW + t / 1000]}, {'dump': '%s_%d' % (key, t)}]
+        p = tmp / (key + '.json')
+        p.write_text(json.dumps(cmds), encoding='utf-8')
+        subprocess.run([str(host), str(p), str(tmp)], check=True, capture_output=True)
+        return [(tmp / ('%s_%d.rgba' % (key, t))).read_bytes() for t in range(0, until, 40)]
+
+    for speed, px_ms in (('normal', 40), ('slow', 80)):
+        want = play('first_card_' + speed, {'scroll_speed': speed}, None, None)
+        end = want[(1000 + full * px_ms) // 40 + 5][box]
+        if end == want[0][box]:
+            sys.exit('FAIL first card: the line does not scroll')
+        for label, after in (('the same list', pair), ('the plane gone', pair[1:]), ('no planes', [])):
+            for at in (600, 1520, 2000):
+                got = play('first_card_x', {'scroll_speed': speed}, at, after)
+                card = 0
+                while card < len(got) and got[card][name] == want[0][name]:
+                    card += 1
+                if end not in [f[box] for f in got[:card]]:
+                    sys.exit('FAIL first card, %s, %s at %d ms: gone after %d ms, before the end of its line' % (
+                        speed, label, at, card * 40))
+                if got[:card] != want[:card]:
+                    sys.exit('FAIL first card, %s, %s at %d ms: its scrolling jumped' % (speed, label, at))
+                checks += 1
+    return checks
+
+
 def led_png(rgba, path):
     from PIL import Image, ImageDraw
     pitch = 6
@@ -199,6 +249,7 @@ def main():
             fresh = build_preview.OUT
             print('no Zig: checking the committed main/preview.wasm only')
         host = build_preview.build_host(HERE / 'preview_host.c', tmp / 'preview_host.exe')
+        checks += check_first_card(host, tmp)
         for name, cmds in scenarios().items():
             scen = tmp / (name + '.json')
             scen.write_text(json.dumps(cmds), encoding='utf-8')

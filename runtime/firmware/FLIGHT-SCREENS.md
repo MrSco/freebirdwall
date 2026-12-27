@@ -96,34 +96,57 @@ Widescreen layouts add `tag1`–`tag4` (`Alt: {alt_b}`, `Spd: {vel}`, `Trk:
 
 Stock lets a line wider than its box run off the panel edge (below, "No
 other truncation on the ordinary card"); the mini panel fits 21 characters
-across and 14 beside the logo. The owned firmware, only for a line that does
-not fit (`fw_flight_text`, `fw_track_text` except the tracked footers, which
+across and 14 beside the logo (21 are 126 px on a 124 px line: the 2 px over
+are the last letter's own gap, `FW_LINE_SLACK`, so they do not scroll). The
+owned firmware, only for a line that does not fit (`fw_flight_text`, `fw_track_text` except the tracked footers, which
 keep stock's 18 + `...`):
 
 1. **Shorter names**, then the line is expanded again:
    - airline (`{al_name}` from the airline name): a last `Airways`,
      `Airlines`, `Airline` or `Air Lines` dropped (`JetBlue Airways` →
      `JetBlue`, `Delta Air Lines` → `Delta`); never down to a lone `British`;
+   - a line that is only the airline, still too wide: countries and other
+     common words abbreviated in the FlightWall feed's style
+     (`fw_flight_abbrev_airline`: `Virgin Australia` → `Virgin Aust`,
+     `British Airways` → `British Air`, `New Zealand` → `NZ`), then, with
+     `owned_config.airline_first_word` on (default off), the first word alone
+     (`fw_flight_first_word`: `Virgin`), unless it does not say which airline
+     it is (`Air`, `China`, `Royal` ...) or is shorter than 3 letters;
    - airports (`{orig}`, `{dest}`): `International` → `Intl`, `Regional` →
      `Rgnl`, `Municipal` → `Muni`, `Metropolitan` → `Metro`, `Executive` →
      `Exec`, `Memorial` → `Mem`, `County` → `Co`, `Airport`/`Airfield`
      dropped; still too wide, a last `Intl`/`Rgnl`/`Muni` dropped
      (`Dallas Fort Worth International` → `Dallas Fort Worth`). The owner's
      airport aliases are used as they are.
-2. **Scrolling** (`components/fw_screens`): what still does not fit is drawn
+2. **Scrolling** (`components/fw_screens`): what still does not fit (the
+   shortest form of an airline) is drawn
    clipped to its box; after the card is drawn it stays still 1 s, moves left
    until its end shows, stays 1 s, and starts again. Speed is the owner's
    `owned_config.scroll_speed` (Display tab): slow 12.5 px/s, normal 25 px/s
-   (a pixel per 40 ms panel pass, the default), fast 50 px/s. Only that line
+   (a pixel per 40 ms panel pass, the default), fast 50 px/s; `off` cuts the
+   line to what fits and `...`, with no scrolling and no wait. Only that line
    is redrawn, in opaque cells, so nothing flickers. Every full screen forgets
    the lines.
 3. **The card waits** for its longest line to scroll through once and rest at
    its end (`fw_screen_scroll_pass_ms`): a rotation slot or a tracked page
    stays that long when it is longer than its usual time
-   (`FwRotation.extra_ms`, cleared on each advance).
+   (`fw_rotation_hold`, `FwRotation.extra_ms`, cleared on each advance). A
+   redraw within the slot (new data, new settings) continues the scroll where
+   it was (`fw_screen_scroll_until`), and new flights wait for the end of the
+   first pass, so a refresh (every 10 s) no longer cuts a line short. The
+   clock and the weather between flights also start only at the end of a slot,
+   or of a pass with a single flight.
 
-Tests: `tests/test_flight.c` (names), `tests/test_scroll.c` (timing, clipping,
-redraws only inside the box).
+`owned_config.hide_aircraft_maker` (default off) is not about width: it always
+drops the maker of an airliner or business jet from `{ac_name}` when the rest
+still names it (`fw_flight_drop_maker`: `Boeing 737-800` → `737-800`,
+`Airbus A-330-300` → `A330-300`; `Cessna 172`, `Embraer 190` and helicopters
+stay). It is for the community source: the FlightWall feed sends no maker.
+
+Tests: `tests/test_flight.c` (names, `fw_rotation_hold`), `tests/test_scroll.c`
+(timing, clipping, redraws only inside the box, off), `tests/test_preview.py`
+(`check_first_card`: a refresh in the middle of the first card, and a plane that
+leaves during it, still show the line's end).
 
 ## Progress bar (owned)
 
@@ -372,7 +395,8 @@ the raw callsign, never `fn`.
 **Formats** (`metric_display.*_format`, `FUN_4201d4dc`): any non-default value
 drops the field's label from every template (`FUN_420098e0`);
 `alt_b_format` `flight_level` with feet gives `FL%03ld`; `trk_format` `short`
-with degrees gives `225°`; `vr_format` `short` gives an arrow and the
+with degrees gives `225°` (owned: `owned_config.heading_degree_sign` gives
+`Trk:225°`, the label kept, in place of `Trk:225deg`); `vr_format` `short` gives an arrow and the
 magnitude without unit (`↑1200`, `↓800`, `0` within ±0.1 m/s).
 
 **Short airline names:** the feed's `al_short` (≤30 bytes; `al_name` is now
@@ -380,7 +404,8 @@ magnitude without unit (`↑1200`, `↓800`, `0` within ±0.1 m/s).
 when the name has more than w/6 characters (`FUN_42009d70`), e.g. "Air New
 Zealand" → "Air NZ" beside the logo. Owned order: the full name if it fits,
 `al_short` if it fits, then the owned shortening ("JetBlue Airways" →
-"JetBlue"), then whichever is left scrolls.
+"JetBlue"), then abbreviations and the optional first word (above, "Long
+text"), then the shortest of them scrolls.
 
 **Hold time:** `display_config.flight_display_seconds` 2, 3, 5, 10, 20 or 30
 overrides `flight_display_speed` (`FUN_4201d53c`).

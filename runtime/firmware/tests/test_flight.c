@@ -258,9 +258,9 @@ int main(void){
     strcpy(f.al_name, "Delta Air Lines");
     CHECK(fw_flight_text(&s, &f, "heading1", 86, out, sizeof out));
     CHECK_STR(out, "Delta");
-    strcpy(f.al_name, "British Airways");                   /* would be a lone "British": kept, it scrolls */
+    strcpy(f.al_name, "British Airways");                   /* never a lone "British" */
     CHECK(fw_flight_text(&s, &f, "heading1", 86, out, sizeof out));
-    CHECK_STR(out, "British Airways");
+    CHECK_STR(out, "British Air");
     strcpy(f.al_name, "Southwest Airlines");
     s.title = FW_TITLE_CALLSIGN;                            /* not the airline name: untouched */
     CHECK(fw_flight_text(&s, &f, "heading1", 86, out, sizeof out));
@@ -688,6 +688,92 @@ int main(void){
         strcpy(g.al_name, "JetBlue Airways");
         CHECK(fw_flight_text(&st, &g, "heading1", 86, t, sizeof t));
         CHECK_STR(t, "JetBlue");                                      /* our own shortening */
+
+        /* owned: abbreviations next, for everyone; only when the name does not fit */
+        {
+            static const char *const names[][3] = {   /* name, beside the logo, with airline_first_word */
+                {"Virgin Australia", "Virgin Aust", "Virgin Aust"}, {"Garuda Indonesia", "Garuda Indo", "Garuda Indo"},
+                {"Indonesia AirAsia", "Indo AirAsia", "Indo AirAsia"}, {"Royal Jordanian", "Ryl Jordan", "Ryl Jordan"},
+                {"Air Canada Rouge", "Air Can Rouge", "Air Can Rouge"}, {"easyJet Switzerland", "easyJet Swiss", "easyJet Swiss"},
+                {"Pakistan International", "Pakistan Intl", "Pakistan Intl"}, {"United Parcel Service", "UPS", "UPS"},
+                {"China Eastern", "China Eastern", "China Eastern"},                /* fits: never touched */
+                {"Virgin Atlantic Cargo", "Virgin Atl Cargo", "Virgin"},            /* still too long */
+                {"Norwegian Air Shuttle", "Norwegian Air Shuttle", "Norwegian"},
+                {"Air Caledonie Regional", "Air Caledonie Rgnl", "Air Caledonie Rgnl"},   /* never a lone "Air" */
+                {"China Southern Cargo", "China Southern Cargo", "China Southern Cargo"},
+                {"Constantinopolitan Air", "Constantinopolitan Air", "Constantinopolitan Air"}};   /* its first word is too long too */
+            size_t k;
+            for (k = 0; k < sizeof names / sizeof names[0]; ++k) {
+                strcpy(g.al_name, names[k][0]);
+                st.airline_first_word = false;
+                CHECK(fw_flight_text(&st, &g, "heading1", 86, t, sizeof t));
+                CHECK_STR(t, names[k][1]);
+                st.airline_first_word = true;
+                CHECK(fw_flight_text(&st, &g, "heading1", 86, t, sizeof t));
+                CHECK_STR(t, names[k][2]);
+            }
+            strcpy(g.al_name, "Virgin Australia");                    /* 16 characters fit the 20 without a logo */
+            CHECK(fw_flight_text(&st, &g, "heading1", 124, t, sizeof t));
+            CHECK_STR(t, "Virgin Australia");
+            strcpy(g.al_short, "Virgin Au.");                         /* the feed's own short name comes first */
+            CHECK(fw_flight_text(&st, &g, "heading1", 86, t, sizeof t));
+            CHECK_STR(t, "Virgin Au.");
+            g.al_short[0] = 0;
+        }
+
+        /* owned: hide_aircraft_maker, airliners and jets only, never leaving a bare number */
+        {
+            static const char *const names[][2] = {
+                {"Boeing 737-800", "737-800"}, {"BOEING 787-9 Dreamliner", "787-9 Dreamliner"}, {"Airbus A-320", "A320"}, {"AIRBUS A-330-300", "A330-300"}, {"Airbus A350-900", "A350-900"},
+                {"Embraer ERJ-175", "ERJ-175"}, {"Embraer 190", "Embraer 190"}, {"Bombardier CRJ-900LR", "CRJ-900LR"},
+                {"McDonnell Douglas MD-11", "MD-11"}, {"Gulfstream Aerospace G-V", "G-V"}, {"De Havilland Canada DHC-8", "DHC-8"},
+                {"De Havilland Canada DHC-2", "De Havilland Canada DHC-2"}, {"Airbus Helicopters H145", "Airbus Helicopters H145"},
+                {"Cessna 172 Skyhawk", "Cessna 172 Skyhawk"}, {"Piper PA-28", "Piper PA-28"}, {"ATR 72-600", "ATR 72-600"},
+                {"737-800", "737-800"}, {"Boeing", "Boeing"}};
+            size_t k;
+            for (k = 0; k < sizeof names / sizeof names[0]; ++k) {
+                strcpy(g.ac_name, names[k][0]);
+                st = settings();
+                CHECK_STR(expand(&st, &g, "{ac_name}"), names[k][0]);
+                st.hide_maker = true;
+                CHECK_STR(expand(&st, &g, "{ac_name}"), names[k][1]);
+            }
+        }
+
+        /* owned: heading_degree_sign keeps the label, and the usual last line then fits 21 characters */
+        st = settings();
+        st.layout = "TECHNICAL";
+        fw_units_parse(&st.units, "feet", "knots", "fpm", "degrees", NULL);
+        g.trk = 225; g.vr = 6.1;
+        CHECK(fw_flight_text(&st, &g, "footer2", 124, t, sizeof t));
+        CHECK_STR(t, "Trk:225deg,Vr:+1.2kfpm");                       /* 22: it scrolls */
+        st.trk_degree = true;
+        CHECK(fw_flight_text(&st, &g, "footer2", 124, t, sizeof t));
+        CHECK_STR(t, "Trk:225\xC2\xB0,Vr:+1.2kfpm");                  /* 20 */
+        st.trk_format = 1;
+        CHECK_STR(expand(&st, &g, "Trk:{trk}"), "225\xC2\xB0");       /* the app's short style still wins */
+        st.trk_format = 0;
+        fw_units_parse(&st.units, NULL, NULL, NULL, "cardinal", NULL);
+        CHECK_STR(expand(&st, &g, "Trk:{trk}"), "Trk:SW");
+
+        /* owned: how long a card stays for its longest line (fw_rotation_hold) */
+        {
+            static FwRotation r;
+            static FwFlight two[2];
+            fw_rotation_init(&r, FW_MAXF_OFF, 3000);
+            two[0] = g; two[1] = g;
+            strcpy(two[1].icao, "zzz"); strcpy(two[1].cs, "ZZZ1");
+            fw_rotation_set_list(&r, two, 2, 0);
+            r.since = 1000;
+            CHECK(fw_rotation_hold(&r, 1000, 0) == 3000 && r.extra_ms == 0);       /* nothing scrolls */
+            CHECK(fw_rotation_hold(&r, 1000, 2500) == 3000 && r.extra_ms == 0);
+            CHECK(fw_rotation_hold(&r, 1000, 4080) == 4080 && r.extra_ms == 1080);
+            CHECK(fw_rotation_hold(&r, 2200, 4080) == 4080 && r.extra_ms == 2280); /* drawn 1.2 s late: still a whole pass */
+            r.since = 1;                                                           /* time 0: since is never 0 */
+            CHECK(fw_rotation_hold(&r, 0, 4080) == 4080 && r.extra_ms == 1080);
+            fw_rotation_set_list(&r, two, 1, 0);
+            CHECK(fw_rotation_hold(&r, 1000, 4080) == 0);                          /* alone: no end */
+        }
 
         /* slots: none set -> the stock lines */
         st = settings();

@@ -262,6 +262,10 @@ bool fw_feed_display(const char *config_json, FwFeedDisplay *out){
     {   /* owned: how fast long names scroll (FLIGHT-SCREENS.md "Long text") */
         const char *sp = str(item(root, "owned_config"), "scroll_speed");
         out->scroll_px_ms = sp && !strcmp(sp, "slow") ? 80 : sp && !strcmp(sp, "fast") ? 20 : 40;
+        out->scroll_off = sp && !strcmp(sp, "off");
+        out->airline_first_word = cJSON_IsTrue(item(item(root, "owned_config"), "airline_first_word"));
+        out->hide_maker = cJSON_IsTrue(item(item(root, "owned_config"), "hide_aircraft_maker"));
+        out->trk_degree = cJSON_IsTrue(item(item(root, "owned_config"), "heading_degree_sign"));
         out->progress_bar = cJSON_IsTrue(item(item(root, "owned_config"), "progress_bar"));
         out->heartbeat_enabled = flag(item(root, "owned_config"), "heartbeat_enabled", true);
         copy(out->weather_station, sizeof out->weather_station, str(item(root, "owned_config"), "weather_station"), "");
