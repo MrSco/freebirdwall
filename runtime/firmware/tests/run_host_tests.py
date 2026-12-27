@@ -166,6 +166,10 @@ TESTS = {
         'sources': [HERE / 'test_guard.c'],
         'includes': [FIRMWARE / 'main'],
     },
+    'test_board_layouts': {
+        'sources': [HERE / 'test_board_layouts.c'],
+        'includes': [FIRMWARE / 'main'],
+    },
     'test_net_watch': {
         'sources': [HERE / 'test_net_watch.c'],
         'includes': [FIRMWARE / 'main'],

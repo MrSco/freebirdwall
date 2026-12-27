@@ -2,19 +2,31 @@
 
     py tools/extract_logos.py <full-flash-backup.bin> [--out build/logo-fixtures]
 
-Read-only: mounts the LittleFS partition (0x590000, 0x270000) from an in-memory
-copy whose program and erase callbacks raise, so neither the backup nor the
+Read-only: mounts the LittleFS partition (`spiffs` in the backup's own
+partition table) from an in-memory copy whose program and erase callbacks raise, so neither the backup nor the
 copy can change. The output stays in the git-ignored build folder: these are
 the vendor's asset files, not ours to publish.
 """
 import argparse
 import hashlib
+import struct
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-FS_OFFSET, FS_SIZE = 0x590000, 0x270000
+FLASH_BYTES = 0x800000
 LOGO_DIR = '/images/airlines/square'
+
+
+def assets_partition(raw):
+    """The backup's `spiffs` partition; where it starts depends on the board's layout."""
+    for at in range(0x8000, 0x8c00, 32):
+        magic, _, _, offset, size, label = struct.unpack_from('<HBBII16s', raw, at)
+        if magic != 0x50aa:
+            break
+        if label.split(b'\0', 1)[0] == b'spiffs':
+            return raw[offset:offset + size]
+    sys.exit('no spiffs partition in the backup')
 
 
 def main():
@@ -29,9 +41,9 @@ def main():
     ap.add_argument('--out', type=Path, default=HERE.parent / 'build' / 'logo-fixtures')
     a = ap.parse_args()
     raw = a.backup.read_bytes()
-    if len(raw) < FS_OFFSET + FS_SIZE:
+    if len(raw) < FLASH_BYTES:
         sys.exit('not a full 8 MiB flash backup')
-    image = raw[FS_OFFSET:FS_OFFSET + FS_SIZE]
+    image = assets_partition(raw)
     before = hashlib.sha256(image).hexdigest()
     ctx = ReadOnly(buffsize=len(image))
     ctx.buffer[:] = image

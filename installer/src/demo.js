@@ -3,7 +3,7 @@
 // firmware named in both slots (headers only, no vendor code) and app1
 // selected, as on a wall from the box. Reads and writes take time, so the
 // progress bars move. The first start prints what the firmware prints.
-import { FLASH_BYTES, OTADATA, PARTITION_TABLE, SLOTS, EXPECTED_PARTITIONS, otaSelect } from './rules.js';
+import { FLASH_BYTES, OTADATA, PARTITION_TABLE, SLOTS, LAYOUTS, otaSelect } from './rules.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -27,7 +27,7 @@ function vendorHead(version) {
 
 export function demoDevice() {
   const flash = new Uint8Array(FLASH_BYTES).fill(0xff);
-  EXPECTED_PARTITIONS.forEach((p, i) => {
+  LAYOUTS[0].forEach((p, i) => {
     const at = PARTITION_TABLE + i * 32, v = new DataView(flash.buffer);
     v.setUint16(at, 0x50aa, true);
     flash[at + 2] = p.type;

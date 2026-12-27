@@ -79,7 +79,8 @@ USB console.
 this is the board the pin map was recovered for (`main/board_check.c`): the
 eFuses say quad flash (not octal) and no octal PSRAM (both would own GPIO
 33–37, which the panel drives), flash is 8 MB, the partition table is the
-FlightWall's exactly (with the vendor's asset partition), and the vendor's
+FlightWall's exactly (one of the two in `main/board_layouts.h`: newer boards
+have a 4 KiB `factoryprov` partition before the vendor's asset partition), and the vendor's
 stored settings name the model `mini-v1` (or none). On a mismatch the panel is
 never started and the firmware runs as in safe mode; status says
 `"board_ok":false` and the log has the reason. This wall: no embedded flash or

@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "board_layouts.h"
 #include "esp_efuse.h"
 #include "esp_efuse_table.h"
 #include "esp_partition.h"
@@ -15,25 +16,22 @@
 static const esp_efuse_desc_t PSRAM_CAP_BITS = {EFUSE_BLK1, 131, 2};
 static const esp_efuse_desc_t *PSRAM_CAP[] = {&PSRAM_CAP_BITS, NULL};
 
-/* The FlightWall mini-v1 table, read back from the board (partitions.csv). */
-static const struct { const char *label; esp_partition_type_t type; uint32_t addr, size; } TABLE[] = {
-    {"nvs", ESP_PARTITION_TYPE_DATA, 0x9000, 0x5000},
-    {"otadata", ESP_PARTITION_TYPE_DATA, 0xe000, 0x2000},
-    {"app0", ESP_PARTITION_TYPE_APP, 0x10000, 0x2c0000},
-    {"app1", ESP_PARTITION_TYPE_APP, 0x2d0000, 0x2c0000},
-    {"spiffs", ESP_PARTITION_TYPE_DATA, 0x590000, 0x270000},   /* the vendor's assets */
-};
-
 static FwBoard s_board;
 
 const FwBoard *fw_board(void){ return &s_board; }
 
+/* The board's whole table, in its own order, against the known layouts. */
 static bool table_matches(void){
-    for (size_t i = 0; i < sizeof TABLE / sizeof TABLE[0]; ++i) {
-        const esp_partition_t *p = esp_partition_find_first(TABLE[i].type, ESP_PARTITION_SUBTYPE_ANY, TABLE[i].label);
-        if (!p || p->address != TABLE[i].addr || p->size != TABLE[i].size) return false;
+    FwPart parts[FW_LAYOUT_PARTS_MAX];
+    size_t n = 0;
+    bool fits = true;
+    esp_partition_iterator_t it = esp_partition_find(ESP_PARTITION_TYPE_ANY, ESP_PARTITION_SUBTYPE_ANY, NULL);
+    for (; it; it = esp_partition_next(it)) {       /* the end releases the iterator */
+        const esp_partition_t *p = esp_partition_get(it);
+        if (n == FW_LAYOUT_PARTS_MAX) { fits = false; continue; }
+        parts[n++] = (FwPart){p->label, (uint8_t)p->type, (uint8_t)p->subtype, p->address, p->size};
     }
-    return true;
+    return fits && fw_layout_match(parts, n) >= 0;
 }
 
 /* display_config.model from the vendor app's stored settings (read only). */

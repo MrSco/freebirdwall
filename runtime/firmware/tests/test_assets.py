@@ -20,6 +20,10 @@ PNGDEC = FW.parent / 'build' / 'deps' / 'pngdec' / 'src'
 BACKUP = FW.parents[1] / 'backups' / 'stock-original-2026-09-08-backup.bin'
 
 
+sys.path.insert(0, str(FW / 'tools'))
+from extract_logos import assets_partition  # noqa: E402
+
+
 def main():
     if len(sys.argv) > 2:
         sys.exit(__doc__)
@@ -34,7 +38,7 @@ def main():
     gcc = shutil.which('gcc') or sys.exit('a desktop gcc is required')
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        (tmp / 'part.img').write_bytes(raw[0x590000:0x590000 + 0x270000])
+        (tmp / 'part.img').write_bytes(assets_partition(raw))
         (tmp / 'list.txt').write_text(''.join(n + '\n' for n in names))
         exe = tmp / 'test_assets.exe'
         cmd = [gcc, '-std=gnu11', '-O1', '-Wall', '-Wextra', '-DLFS_READONLY', '-DLFS_NO_MALLOC', '-DLFS_NO_DEBUG',

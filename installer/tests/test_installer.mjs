@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  EFUSE_WORDS, FLASH_BYTES, OTADATA, SLOTS, appDescription, checkBoard, decodeEfuses, hex, installedKey,
+  EFUSE_WORDS, FLASH_BYTES, LAYOUTS, OTADATA, PARTITION_TABLE, SLOTS, appDescription, checkBoard, decodeEfuses, hex, installedKey,
   otaBoot, otaCrc, otaSelect, packImage, parsePartitions, partitionsMatch, slotKind,
 } from '../src/rules.js';
 import { backup, check, install, readStartLine, readSlotImage, restoreBackup, switchToVendor } from '../src/flow.js';
@@ -76,6 +76,93 @@ class FakeDevice {
   ok(st.boardOk === true && st.dashboard === 'http://192.168.1.50:8080/', 'start lines: board check and dashboard');
   readStartLine('FWPANIC {"reason":"x"}', st);
   ok(st.panic && st.panic.startsWith('FWPANIC'), 'start lines: a crash');
+}
+
+// ---------------------------------------------------------------- the partition layouts
+function tableBytes(layout) {
+  const t = new Uint8Array(0xc00).fill(0xff), v = new DataView(t.buffer);
+  layout.forEach((p, i) => {
+    const at = i * 32;
+    v.setUint16(at, 0x50aa, true);
+    t[at + 2] = p.type; t[at + 3] = p.subtype;
+    v.setUint32(at + 4, p.offset, true); v.setUint32(at + 8, p.size, true);
+    t.fill(0, at + 12, at + 32);
+    t.set(new TextEncoder().encode(p.label), at + 12);
+  });
+  return t;
+}
+{
+  const match = (layout) => partitionsMatch(parsePartitions(tableBytes(layout)));
+  LAYOUTS.forEach((layout, l) => {
+    ok(match(layout), `layout ${l}: accepted`);
+    ok(!match(layout.slice(0, -1)), `layout ${l}: one partition missing is refused`);
+    ok(!match([...layout, { label: 'extra', type: 1, subtype: 0x40, offset: 0x7ff000, size: 0x1000 }]), `layout ${l}: one more is refused`);
+    layout.forEach((p, i) => {
+      for (const [k, x] of [['label', 'other'], ['type', p.type ^ 1], ['subtype', p.subtype ^ 4], ['offset', p.offset + 0x1000], ['size', p.size - 0x1000]]) {
+        ok(!match(layout.map((q, j) => (j === i ? { ...q, [k]: x } : q))), `layout ${l}: ${p.label} with another ${k} is refused`);
+      }
+    });
+  });
+  ok(!match([...LAYOUTS[1].slice(0, 5), LAYOUTS[0][4]]), 'layout: factoryprov with the first layout\'s spiffs is refused');
+
+  // the firmware's own list is the same (runtime/firmware/main/board_layouts.h)
+  const c = readFileSync(join(REPO, 'runtime', 'firmware', 'main', 'board_layouts.h'), 'utf8');
+  const rows = [...c.matchAll(/\{"(\w+)", (\w+), (\w+), (\w+), (\w+)\}/g)].map((m) => [m[1], ...m.slice(2).map(Number)].join());
+  ok(rows.join(';') === LAYOUTS.flat().map((p) => [p.label, p.type, p.subtype, p.offset, p.size].join()).join(';'), 'layout: the firmware has the same tables');
+}
+
+// A made-up board with the factoryprov layout, as one was read back: the
+// vendor firmware runs from app1, app0 holds a LittleFS image, not an app.
+if (!existsSync(IMAGE)) {
+  console.log('SKIP factoryprov install tests: need', IMAGE);
+} else {
+  const base = new Uint8Array(readFileSync(IMAGE));
+  const stock = new Uint8Array(FLASH_BYTES);
+  for (let i = 0, x = 1; i < stock.length; ++i) { x = (Math.imul(x, 1103515245) + 12345) >>> 0; stock[i] = x >>> 16; }   // so any stray write shows
+  stock.set(tableBytes(LAYOUTS[1]), PARTITION_TABLE);
+  stock.fill(0xff, OTADATA, OTADATA + 0x2000);
+  const sel = otaSelect(stock.subarray(OTADATA, OTADATA + 0x2000), 1);
+  stock.set(sel.sector, sel.address);
+  stock.set([1, 0, 0, 0, 0xf0, 0x0f, 0xff, 0xf7, ...new TextEncoder().encode('littlefs')], SLOTS[0]);
+  const vendor = base.slice();
+  vendor.fill(0, 80, 112);
+  vendor.set(new TextEncoder().encode('arduino-lib-builder'), 80);
+  stock.set(vendor, SLOTS[1]);
+  stock.fill(0xff, 0x590000, 0x591000);
+  const same = (dev, from, to) => Buffer.compare(dev.flash.subarray(from, to), stock.subarray(from, to)) === 0;
+  const boots = (dev) => otaBoot(dev.flash.subarray(OTADATA, OTADATA + 0x2000)).slot;
+  const untouched = (dev, what) => {
+    ok(same(dev, 0, OTADATA), what + ': bootloader, table and NVS untouched');
+    ok(same(dev, SLOTS[1], FLASH_BYTES), what + ': vendor firmware, factoryprov and assets untouched');
+  };
+
+  const dev = new FakeDevice(stock.slice());
+  const r = await check(dev);
+  ok(r.ok && r.mode === 'install' && r.bootSlot === 1 && r.kinds.join() === 'empty,vendor', 'factoryprov: the board passes, install');
+  const res = await install(dev, r, base);
+  ok(res.target === 0 && boots(dev) === 0, 'factoryprov: into app0, which starts next');
+  untouched(dev, 'factoryprov install');
+  const installed = await check(dev);
+  ok(installed.mode === 'update' && installed.kinds.join() === 'owned,vendor', 'factoryprov: checked again, it is an update');
+  const up = await install(dev, installed, base);
+  ok(up.target === 0 && hex(up.key) === hex(res.key), 'factoryprov: an update keeps the key and the vendor firmware');
+  untouched(dev, 'factoryprov update');
+  const sw = await switchToVendor(dev, await check(dev));
+  ok(sw.slot === 1 && boots(dev) === 1, 'factoryprov: back to the vendor firmware');
+  untouched(dev, 'factoryprov switch');
+  await restoreBackup(dev, stock);
+  ok(same(dev, 0, FLASH_BYTES), 'factoryprov: the backup restores the board exactly');
+
+  const bad = new FakeDevice(stock.slice(), { corruptWrites: true });
+  await throws(async () => install(bad, await check(bad), base), /did not read back/, 'factoryprov: a bad write stops');
+  ok(boots(bad) === 1, 'factoryprov: and the vendor firmware still starts');
+
+  // a backup from a board with the other layout is not written
+  const otherLayout = stock.slice();
+  otherLayout.set(tableBytes(LAYOUTS[0]), PARTITION_TABLE);
+  const target = new FakeDevice(stock.slice());
+  await throws(() => restoreBackup(target, otherLayout), /different memory layout/, 'factoryprov: refuses the other layout\'s backup');
+  ok(target.writes.length === 0, 'factoryprov: and writes nothing');
 }
 
 // ---------------------------------------------------------------- with the real flash
