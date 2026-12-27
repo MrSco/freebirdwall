@@ -109,9 +109,17 @@ typedef struct {
      * 0 = the slot's default (so zeroed settings have no overrides), else the
      * field (FW_FIELD_*) + 1. */
     uint8_t slots[FW_SLOTS_MAX];
+    /* Owned (FLIGHT-SCREENS.md "Long text"); zeroed settings change nothing. */
+    bool airline_first_word;      /* owned_config.airline_first_word: a name still too long is cut to "Virgin" */
+    bool hide_maker;              /* owned_config.hide_aircraft_maker: "Boeing 737-800" -> "737-800" */
+    bool trk_degree;              /* owned_config.heading_degree_sign: "Trk:225°" for "Trk:225deg" */
 } FwFlightSettings;
 
 #define FW_FLIGHT_TEXT_MAX 128
+/* A line fits w pixels up to this many more: the last letter's gap needs no
+ * room, and a full line's box ends two pixels before the panel does. So 21
+ * characters (126) fit 124, as on stock; 15 still do not fit 86. */
+#define FW_LINE_SLACK 2
 
 /* FUN_42008680: the punctuation clean-up applied to feed text. */
 void fw_flight_clean(const char *in, char *out, size_t cap);
@@ -124,6 +132,9 @@ void fw_flight_expand(const FwFlightSettings *s, const FwFlight *f, const char *
  * names. fw_flight_text and fw_track_text (not the tracked footers) do this;
  * these are the rules. */
 void fw_flight_short_airline(char *s, size_t cap);              /* "JetBlue Airways" -> "JetBlue" */
+void fw_flight_abbrev_airline(char *s, size_t cap);             /* "Virgin Australia" -> "Virgin Aust" */
+bool fw_flight_first_word(char *s);                             /* "Virgin Australia" -> "Virgin"; false for "Air Canada" */
+void fw_flight_drop_maker(char *s, size_t cap);                 /* "Boeing 737-800" -> "737-800"; "Cessna 172" stays */
 void fw_flight_short_airport(char *s, size_t cap, int level);   /* 1: Intl, Rgnl ...; 2: drop a last Intl */
 
 /* FUN_42006f50: the built-in template for an element of a layout, or NULL. */
@@ -221,6 +232,11 @@ void fw_rotation_init(FwRotation *r, FwMaxFlights behavior, uint32_t dwell_ms);
 
 /* A new feed response (not tracked mode). */
 void fw_rotation_set_list(FwRotation *r, const FwFlight *flights, int count, int overflow);
+/* Owned: this slot's card went up at card_at (r->since, or later when its logo
+ * was waited for) and its longest line needs pass_ms to scroll through once
+ * (0: nothing scrolls): the slot lasts at least that long. Returns how long
+ * after card_at it ends, 0 when no other slot follows. */
+uint32_t fw_rotation_hold(FwRotation *r, uint32_t card_at, uint32_t pass_ms);
 
 typedef enum {
     FW_SHOW_NOTHING_YET,   /* no response yet: the loading template with no text */

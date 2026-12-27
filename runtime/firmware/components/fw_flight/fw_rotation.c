@@ -95,6 +95,15 @@ void fw_rotation_set_list(FwRotation *r, const FwFlight *flights, int count, int
     r->too_many = false;
 }
 
+uint32_t fw_rotation_hold(FwRotation *r, uint32_t card_at, uint32_t pass_ms){
+    int32_t after = (int32_t)(card_at - r->since);       /* since is 1 at time 0: never before it */
+    uint32_t late = after > 0 ? (uint32_t)after : 0, need = pass_ms ? late + pass_ms : 0, turn;
+    r->extra_ms = need > r->dwell_ms ? need - r->dwell_ms : 0;
+    if (shown(r) + (r->too_many ? 1 : 0) < 2) return 0;
+    turn = r->dwell_ms + r->extra_ms;
+    return turn > late ? turn - late : 1;
+}
+
 FwShow fw_rotation_tick(FwRotation *r, uint32_t now, const FwFlight **flight, int *more, bool *redraw){
     int n = shown(r), slots = n + (r->too_many ? 1 : 0);
     bool advanced = false;

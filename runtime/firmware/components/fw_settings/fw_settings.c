@@ -280,7 +280,7 @@ static bool v_tracked(Ctx *c, const char *f, const cJSON *v){
 /* Owned-only settings; the vendor app and stock never read this section. */
 ENUM(v_source, "vendor", "community")
 ENUM(v_tracking, "community", "aeroapi")
-ENUM(v_scroll, "slow", "normal", "fast")
+ENUM(v_scroll, "slow", "normal", "fast", "off")
 static bool v_station(Ctx *c, const char *f, const cJSON *v){
     const char *s = cJSON_IsString(v) ? v->valuestring : NULL;
     size_t n = s ? strlen(s) : 9, i;
@@ -306,7 +306,9 @@ static bool v_stats_url(Ctx *c, const char *f, const cJSON *v){
     return true;
 }
 static const Rule OWNED[] = {{"flight_source", v_source}, {"follow_app", v_bool}, {"tracking_source", v_tracking},
-                             {"scroll_speed", v_scroll}, {"progress_bar", v_bool}, {"heartbeat_enabled", v_bool},
+                             {"scroll_speed", v_scroll}, {"airline_first_word", v_bool},
+                             {"hide_aircraft_maker", v_bool}, {"heading_degree_sign", v_bool}, {"progress_bar", v_bool},
+                             {"heartbeat_enabled", v_bool},
                              {"weather_station", v_station}, {"tracked_landed_minutes", v_landed},
                              {"vendor_images", v_assets}, {"clock_in_rotation", v_bool},
                              {"weather_in_rotation", v_bool}, {"stats_url", v_stats_url}, {"auto_update", v_bool},

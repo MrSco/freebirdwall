@@ -84,6 +84,60 @@ int main(void){
     CHECK(fw_screen_scroll_tick(&s, FW_SCROLL_HOLD_MS + 26 * FW_SCROLL_PX_MS));
     CHECK(lit_columns(118, 126, 40, 50) > 0 && writes_outside == 0);
 
+    /* the card goes at a known time: another pass starts only when it can finish */
+    {
+        const uint32_t pass = FW_SCROLL_HOLD_MS + 26 * FW_SCROLL_PX_MS + FW_SCROLL_END_MS;
+        fw_screen_scroll_until(2 * pass - 1);
+        CHECK(!fw_screen_scroll_tick(&s, pass - 1));                   /* the first one does: still at its end */
+        CHECK(fw_screen_scroll_tick(&s, pass));                        /* back to the start */
+        CHECK(!fw_screen_scroll_tick(&s, pass + FW_SCROLL_HOLD_MS + 5 * FW_SCROLL_PX_MS));   /* and it stays there */
+        fw_screen_scroll_until(2 * pass);
+        CHECK(fw_screen_scroll_tick(&s, pass + FW_SCROLL_HOLD_MS + 5 * FW_SCROLL_PX_MS));
+    }
+
+    /* scrolling off: the line ends with "..." inside its box, nothing moves, the card waits for nothing */
+    {
+        unsigned char want[64][128];
+        const FwElement box = {"footer1", FW_EL_TEXT, 2, 40, 124, 10, false};
+        const FwRgb white = {255, 255, 255};
+        box_x0 = 0; box_x1 = 128; box_y0 = 0; box_y1 = 64;
+        fw_screen_scroll_speed(0);
+        fw_screen_flight(&s, &st, &f, NULL);
+        CHECK(fw_screen_scroll_count() == 0 && fw_screen_scroll_pass_ms() == 0);
+        CHECK(!fw_screen_scroll_tick(&s, FW_SCROLL_HOLD_MS + 5 * FW_SCROLL_PX_MS));
+        CHECK(lit_columns(126, 128, 40, 50) == 0);
+        /* 21 characters fit a full line: 18 and the dots, no space before them */
+        memset(px, 0, sizeof px);
+        fw_screen_element_text(&s, &box, "Fort Lauderdale Ho...", white);
+        memcpy(want, px, sizeof px);
+        memset(px, 0, sizeof px);
+        fw_screen_element_text(&s, &box, "Fort Lauderdale Hollywood", white);
+        CHECK(memcmp(px, want, sizeof px) == 0);
+        memset(px, 0, sizeof px);
+        fw_screen_element_text(&s, &box, "Fort Lauderdaless...", white);
+        memcpy(want, px, sizeof px);
+        memset(px, 0, sizeof px);
+        fw_screen_element_text(&s, &box, "Fort Lauderdaless Hollywood", white);
+        CHECK(memcmp(px, want, sizeof px) == 0);
+        fw_screen_scroll_speed(FW_SCROLL_PX_MS);
+        fw_screen_flight(&s, &st, &f, NULL);
+        CHECK(fw_screen_scroll_count() == 1);
+    }
+
+    /* 21 characters fit a full line and stay inside the border's column; 22 scroll */
+    {
+        const FwElement box = {"footer1", FW_EL_TEXT, 2, 40, 124, 10, false};
+        const FwRgb white = {255, 255, 255};
+        fw_screen_scroll_reset();
+        memset(px, 0, sizeof px);
+        fw_screen_element_text(&s, &box, "Alt:5.3kft,Spd:250kts", white);
+        CHECK(fw_screen_scroll_count() == 0);
+        CHECK(lit_columns(122, 127, 40, 50) > 0 && lit_columns(127, 128, 40, 50) == 0);
+        fw_screen_element_text(&s, &box, "Trk:225deg,Vr:+1.2kfpm", white);
+        CHECK(fw_screen_scroll_count() == 1);
+        fw_screen_flight(&s, &st, &f, NULL);
+    }
+
     /* any other full screen forgets the lines */
     {
         static const FwFrame frame = {false, 50, false};

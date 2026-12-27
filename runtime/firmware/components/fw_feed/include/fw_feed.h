@@ -94,6 +94,9 @@ typedef struct {
     bool has_display_config;
     /* owned */
     uint16_t scroll_px_ms;           /* owned_config.scroll_speed: slow 80, normal 40 (default), fast 20 ms a pixel */
+    bool scroll_off;                 /* owned_config.scroll_speed "off": long lines end with "..." */
+    bool airline_first_word, hide_maker, trk_degree;   /* owned_config.airline_first_word, hide_aircraft_maker,
+                                                        * heading_degree_sign; FwFlightSettings */
     bool progress_bar;               /* owned_config.progress_bar, default false */
     bool heartbeat_enabled;          /* owned_config.heartbeat_enabled, default true: the blinking corner pixel */
     /* vendor 4.2 (FEED.md "4.2", FLIGHT-SCREENS.md "4.2") */

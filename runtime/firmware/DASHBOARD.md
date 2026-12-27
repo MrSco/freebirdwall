@@ -20,6 +20,21 @@ it shows only **Games**:
 - A status line: the game on and how many phones are playing; refreshed every
   5 s.
 
+## Navigation
+
+The header stays at the top while the page scrolls, and the same eight buttons
+move with the width of the screen (one `<nav>`, redrawn when it passes 600 px):
+
+- **up to 600 px:** a tab bar fixed to the bottom, clear of a phone's home
+  bar (`safe-area-inset-bottom`): Display, Flights, Clock, Stats and **More**,
+  which opens a sheet with Airports, Sync, Games and Device. More is
+  highlighted while one of those four is open; the sheet closes on a choice, a
+  tap outside or Escape. The Save bar sits above the tab bar.
+- **601 to 959 px:** the header, with all eight tabs in a second row.
+- **from 960 px:** one row, the tabs beside the wall's name.
+
+The open tab has `aria-current="page"`. The icons are inline SVG.
+
 ## API
 
 `GET /api/games` → `{"in_rotation":false,"qr_showing":false,"game":"none","players":0}`.
@@ -39,7 +54,8 @@ and settings sources the firmware uses, compiled by Zig to
 firmware build needs no WebAssembly compiler). `tests/test_preview.py` builds
 the same sources for the desktop and checks every frame of a set of scenarios
 (layouts, title, units, border, loading templates, clock, aliases, too many
-flights, tracked flights, scrolling, logos, a new list mid-rotation) is
+flights, tracked flights, scrolling and scrolling off, shorter names, logos,
+a new list mid-rotation or during the first card) is
 byte-identical to the browser build's; it also checks the committed file is a
 fresh build. Built as the board builds them: `char` unsigned, 32-bit `long`.
 

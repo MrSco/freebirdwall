@@ -16,19 +16,38 @@ html{color-scheme:dark light}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 button,input,select{font:inherit;color:inherit}
-.wrap{max-width:980px;margin:0 auto;padding:max(14px,env(safe-area-inset-top)) 16px 120px}
-header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px}
+.wrap{max-width:980px;margin:0 auto;padding:14px 16px 120px}
+/* The title, the sections and the status stay at the top: one row, two on a
+ * narrow window. On a phone the sections are a tab bar at the bottom. */
+html{scroll-padding:110px 0 90px}
+header{position:sticky;top:0;z-index:11;background:var(--bg);border-bottom:1px solid var(--line);padding-top:env(safe-area-inset-top)}
+header .in{max-width:980px;margin:0 auto;padding:9px 16px;display:flex;align-items:center;gap:8px 14px}
+header .pill{margin-left:auto;min-width:0}
+header .pill span:last-child{overflow:hidden;text-overflow:ellipsis}
 h1{font-size:22px;margin:0;display:flex;align-items:center;gap:9px}
 h1 img{width:28px;height:28px;flex:none}
 .pill{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--dim);background:var(--panel);border:1px solid var(--line);border-radius:99px;padding:5px 10px;white-space:nowrap}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--dim)}
 .dot.live{background:var(--good)}.dot.wait{background:var(--warm)}.dot.off{background:var(--bad)}
-nav{position:sticky;top:0;z-index:5;background:var(--bg);padding:8px 0 10px;margin:0 -16px 6px;overflow-x:auto;scrollbar-width:none}
-nav::-webkit-scrollbar{display:none}
-nav .tabs{display:flex;gap:8px;padding:0 16px;width:max-content}
-nav button{border:1px solid var(--line);background:var(--panel);border-radius:99px;padding:8px 16px;cursor:pointer;font-weight:600;font-size:15px}
-nav button[aria-selected=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
-@media (max-width:600px){nav{position:static;overflow:visible}nav .tabs{display:grid;grid-template-columns:repeat(4,1fr);width:auto}nav button{padding:9px 2px;font-size:14px}}
+nav .tabs{display:flex;gap:4px}
+nav button{display:flex;align-items:center;justify-content:center;border:0;background:transparent;border-radius:99px;padding:8px 12px;cursor:pointer;font-weight:600;font-size:15px;color:var(--dim)}
+nav button:hover{color:var(--text)}
+nav button[aria-current]{background:var(--accent);color:var(--accent-ink)}
+nav svg{display:none;width:24px;height:24px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+@media (min-width:601px) and (max-width:959px){header .in{flex-wrap:wrap}nav{order:1;flex:1 0 100%;margin:0 -8px}nav .tabs{justify-content:space-between}}
+@media (max-width:600px){
+html{scroll-padding:70px 0 150px}
+.wrap{padding-bottom:calc(160px + env(safe-area-inset-bottom))}
+h1{font-size:19px}
+nav{position:fixed;left:0;right:0;bottom:0;background:var(--panel);border-top:1px solid var(--line);padding:0 4px env(safe-area-inset-bottom)}
+nav .tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0}
+nav svg{display:block}
+nav .tabs button{flex-direction:column;gap:2px;height:58px;padding:0;border-radius:12px;font-size:12px}
+nav button[aria-current],nav button.on{background:transparent;color:var(--accent)}
+nav .rest{position:absolute;right:8px;bottom:calc(100% + 8px);width:210px;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:0 8px 28px rgba(0,0,0,.4)}
+nav .rest button{width:100%;min-height:50px;justify-content:flex-start;gap:14px;padding:8px 14px;border-radius:11px;font-size:16px;color:var(--text)}
+nav .rest button[aria-current]{color:var(--accent);background:var(--panel2)}
+}
 .chart{width:100%;height:auto;display:block;margin-top:6px}
 .chart text{fill:var(--dim);font-size:10px;font-family:inherit}
 .big{font-size:34px;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
@@ -97,6 +116,7 @@ input[type=range]{flex:1;min-width:0;accent-color:var(--accent);height:32px;marg
 .note{color:var(--dim);font-size:13px;margin:8px 0 0}
 .note a{color:var(--accent)}
 #bar{position:fixed;left:0;right:0;bottom:0;z-index:10;transform:translateY(110%);transition:transform .2s;padding:12px 16px max(12px,env(safe-area-inset-bottom));background:var(--panel);border-top:1px solid var(--line);box-shadow:0 -8px 24px rgba(0,0,0,.25)}
+@media (max-width:600px){#bar{bottom:calc(58px + env(safe-area-inset-bottom));padding-bottom:12px;transform:translateY(calc(110% + 90px))}}
 #bar.show{transform:none}
 #bar .in{max-width:980px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:10px}
 #bar .btns{margin:0;flex-wrap:nowrap}
@@ -183,8 +203,10 @@ details.adv[open] summary{margin-bottom:8px}
 </style>
 </head>
 <body>
+<header><div class="in"><h1><img id="logo" alt="">FreeBirdWall</h1>
+<nav id="nav" class="hidden" aria-label="Sections"></nav>
+<span class="pill" id="status"><span class="dot"></span><span>Connecting…</span></span></div></header>
 <div class="wrap">
-<header><h1><img id="logo" alt="">FreeBirdWall</h1><span class="pill" id="status"><span class="dot"></span><span>Connecting…</span></span></header>
 
 <section id="wait" class="card hidden" style="margin:8px 0 14px"><h2>Connecting to the wall…</h2><p class="sub" style="margin:0">It may be restarting. Trying again every few seconds; you stay signed in.</p></section>
 <section id="signin" class="card hidden" style="margin:8px 0 14px">
@@ -200,7 +222,6 @@ details.adv[open] summary{margin-bottom:8px}
 <div class="err" id="si-err" role="alert"></div>
 </section>
 
-<nav id="nav" class="hidden" aria-label="Settings sections"><div class="tabs" role="tablist"></div></nav>
 <main id="main"></main>
 </div>
 
@@ -273,9 +294,32 @@ function finish(){var c=$('#si-code').value,go=$('#si-go');if(go.disabled)return
  .then(function(){go.disabled=false})}
 
 /* ------------------------------------------------------------ tabs */
-var TABS=[['display','Display'],['clock','Clock'],['flights','Flights'],['airports','Airports'],['sync','Sync'],['stats','Stats'],['games','Games'],['device','Device']];
-function nav(){$('#nav .tabs').innerHTML=TABS.map(function(x){return '<button type="button" role="tab" data-tab="'+x[0]+'" aria-selected="'+(st.tab===x[0])+'">'+x[1]+'</button>'}).join('');
- $$('#nav button').forEach(function(b){b.onclick=function(){st.tab=b.dataset.tab;store('fwtab',st.tab);nav();render();window.scrollTo(0,0)}})}
+var TABS=[['display','Display','M3 5h18v11H3zM12 16v4M8 20h8'],
+ ['clock','Clock','M12 21a9 9 0 1 0 0-18a9 9 0 0 0 0 18zM12 7v5l3 2'],
+ ['flights','Flights','M12 3c-.9 0-1.4.9-1.4 2v4.2L3 13.6v1.9l7.6-2.2v4L8.4 19v1.5l3.6-1.1l3.6 1.1V19l-2.2-1.7v-4l7.6 2.2v-1.9l-7.6-4.4V5c0-1.1-.5-2-1.4-2z'],
+ ['airports','Airports','M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11zM12 12.2a2.2 2.2 0 1 0 0-4.4a2.2 2.2 0 0 0 0 4.4z'],
+ ['sync','Sync','M4 6h16v14H4zM4 10h16M8 3v4M16 3v4'],
+ ['stats','Stats','M5 20v-7M12 20V4M19 20v-11'],
+ ['games','Games','M7 8h10a4 4 0 0 1 4 4v1a4 4 0 0 1-7 2.6h-4a4 4 0 0 1-7-2.6v-1a4 4 0 0 1 4-4zM8 10.5v3M6.5 12h3M16.5 12h.01'],
+ ['device','Device','M6 6h12v12H6zM9 2.5V6M15 2.5V6M9 18v3.5M15 18v3.5M2.5 9H6M2.5 15H6M18 9h3.5M18 15h3.5']];
+/* A phone has room for four and "More", which opens the rest above the bar. */
+var PHONE=window.matchMedia('(max-width:600px)'),FIRST=['display','flights','clock','stats'];
+function icon(d,w){return '<svg viewBox="0 0 24 24" aria-hidden="true"'+(w?' style="stroke-width:'+w+'"':'')+'><path d="'+d+'"/></svg>'}
+function tabBtn(x){return '<button type="button" data-tab="'+x[0]+'"'+(st.tab===x[0]?' aria-current="page"':'')+'>'+icon(x[2])+'<span>'+x[1]+'</span></button>'}
+function nav(){var el=$('#nav'),inside=el.contains(document.activeElement),phone=PHONE.matches,
+  first=phone?FIRST.map(function(k){return TABS.filter(function(x){return x[0]===k})[0]}):TABS,
+  rest=TABS.filter(function(x){return first.indexOf(x)<0});
+ if(!phone)st.more=false;
+ el.innerHTML='<div class="tabs">'+first.map(tabBtn).join('')+(phone?'<button type="button" id="nav-more" aria-controls="nav-rest" aria-expanded="'+!!st.more+'"'+
+   (st.more||rest.some(function(x){return x[0]===st.tab})?' class="on"':'')+'>'+icon('M5 12h.01M12 12h.01M19 12h.01',3.4)+'<span>More</span></button>':'')+'</div>'+
+  (phone?'<div class="rest'+(st.more?'':' hidden')+'" id="nav-rest">'+rest.map(tabBtn).join('')+'</div>':'');
+ $$('[data-tab]',el).forEach(function(b){b.onclick=function(){st.more=false;st.tab=b.dataset.tab;store('fwtab',st.tab);nav();render();window.scrollTo(0,0)}});
+ var m=$('#nav-more');if(m)m.onclick=function(){st.more=!st.more;nav()};
+ if(inside){var f=$('.tabs [aria-current]',el)||m;if(st.more)f=$('.rest button',el);if(f)f.focus({preventScroll:true})}}
+function moreClose(focus){if(!st.more)return;st.more=false;nav();if(focus)$('#nav-more').focus({preventScroll:true})}
+document.addEventListener('click',function(e){if(st.more&&e.target.isConnected&&!e.target.closest('#nav'))moreClose()});
+document.addEventListener('keydown',function(e){if(e.key==='Escape')moreClose(true)});
+if(PHONE.addEventListener)PHONE.addEventListener('change',nav);else PHONE.addListener(nav);
 
 /* ------------------------------------------------------------ field builders (bound to st.work by path) */
 function val(path,dflt){var v=get(st.work,path);return v===undefined?dflt:v}
@@ -354,6 +398,16 @@ function slotsCard(){var lay=val('display_config.layout_template','DEFAULT'),lis
     '<option value=""'+(v===''||v===x[2]?' selected':'')+'>Default · '+esc(fieldName(x[2]))+'</option>'+
     FIELDS.filter(function(f){return f[0]!==x[2]}).map(function(f){return '<option value="'+f[0]+'"'+(v===f[0]?' selected':'')+'>'+esc(f[1])+'</option>'}).join('')+'</select></div>'}).join('')+'</div>'+
   (any?'<div class="btns"><button type="button" class="btn small" id="slots-reset">Back to the default lines</button></div>':''))}
+/* What does not fit a line (FLIGHT-SCREENS.md "Long text") */
+function linesCard(){return card('Long lines','A line holds 21 letters, 14 beside the logo. Longer names are shortened first; what still does not fit scrolls.',
+  seg('owned_config.scroll_speed',[['slow','Slow'],['normal','Normal'],['fast','Fast'],['off','Off']],'normal','Scrolling',
+   val('owned_config.scroll_speed','normal')==='off'?'Long lines stay still and end with …':'Each flight stays until its longest line has scrolled through')+
+  sw('owned_config.airline_first_word',false,'One-word airline names','Only when the name is still too long: Norwegian Air Shuttle shows Norwegian. Names such as Air Canada stay whole')+
+  sw('owned_config.hide_aircraft_maker',false,'Hide the aircraft maker','Boeing 737-800 shows 737-800. Airliners and jets only; a Cessna 172 stays. The FlightWall service already leaves it out'))}
+/* The label with the degree sign is the wall's own (owned_config); the app knows the other two. */
+function headingStyle(){var P='display_config.metric_display.trk_format',v=val(P,'standard')==='short'?'short':val('owned_config.heading_degree_sign',false)?'sign':'standard';
+ return '<div class="field" data-field="'+P+'"><label for="hdg-style">Heading style</label><select id="hdg-style">'+
+  [['standard','Trk:225deg'],['sign','Trk:225°'],['short','225°']].map(function(o){return '<option value="'+o[0]+'"'+(v===o[0]?' selected':'')+'>'+o[1]+'</option>'}).join('')+'</select></div>'}
 function viewDisplay(){var P='display_config.',sleepOn=!!get(st.work,P+'sleep_time');
  return pvCard()+'<div class="grid two">'+
  '<div class="grid">'+
@@ -370,11 +424,10 @@ function viewDisplay(){var P='display_config.',sleepOn=!!get(st.work,P+'sleep_ti
   (get(st.work,'owned_config.progress_bar')?'<p class="note" style="margin-top:0">'+(get(st.work,'owned_config.flight_source')==='community'?
    'From the positions the wall already has. Flights with no known route show no bar.':
    'The FlightWall service sends no positions, so the wall looks each flight on screen up on adsb.fi, about once a minute. Flights adsb.fi cannot see show no bar.')+'</p>':''))+
- slotsCard()+(quietNow()==='WEATHER'||get(st.work,'owned_config.weather_in_rotation')?weatherCard():'')+'</div>'+
+ linesCard()+slotsCard()+(quietNow()==='WEATHER'||get(st.work,'owned_config.weather_in_rotation')?weatherCard():'')+'</div>'+
  '<div class="grid">'+
  card('Brightness','',
   range(P+'brightness_percent',1,100,15,'Brightness','%')+
-  seg('owned_config.scroll_speed',[['slow','Slow'],['normal','Normal'],['fast','Fast']],'normal','Long names scroll')+
   sw(P+'border_enable',false,'Border','A coloured frame around each flight')+
   (get(st.work,P+'border_enable')?range(P+'border_brightness_percent',0,100,100,'Border brightness','%'):'')+
   sw('owned_config.heartbeat_enabled',true,'Heartbeat','A blinking orange dot in the bottom-right corner shows the wall is running'))+
@@ -390,7 +443,7 @@ function viewDisplay(){var P='display_config.',sleepOn=!!get(st.work,P+'sleep_ti
   seg(P+'metric_display.trk_unit',[['cardinal','Compass · NE'],['degrees','Degrees · 45°']],'degrees','Heading')+
   '<div class="two-col">'+sel(P+'metric_display.alt_b_format',[['standard','Alt:35kft'],['short','35kft'],['flight_level','FL350 (with feet)']],'standard','Altitude style')+
   sel(P+'metric_display.vel_format',[['standard','Spd:518mph'],['short','518mph']],'standard','Speed style')+
-  sel(P+'metric_display.trk_format',[['standard','Trk:225deg'],['short','225°']],'standard','Heading style')+
+  headingStyle()+
   sel(P+'metric_display.vr_format',[['standard','Vr:+1.2kfpm'],['short','↑1200']],'standard','Climb style')+'</div>')+
  '</div>'}
 function timeIn(path,label){return '<div class="field" data-field="'+path+'"><label for="'+idOf(path)+'">'+label+'</label><input type="time" id="'+idOf(path)+'" data-bind="'+path+'" data-type="string" value="'+esc(val(path,''))+'"></div>'}
@@ -1609,6 +1662,10 @@ function wire(root){
  var so=$('#sleepOn',root);if(so)so.onchange=function(){set(st.work,'display_config.sleep_time',so.checked?{start:'23:00',end:'07:00',sleep_brightness_percent:0}:undefined);changed();render()};
  $$('[data-speed]',root).forEach(function(el){el.onchange=function(){clearBad(el);set(st.work,el.dataset.speed,el.value===''?undefined:Math.min(400,Math.max(0,Math.round(Number(el.value)*KTS))));changed()}});
  areasWire(root);
+ var hs=$('#hdg-style',root);if(hs)hs.onchange=function(){clearBad(hs);
+  var F='display_config.metric_display.trk_format',S='owned_config.heading_degree_sign';
+  set(st.work,F,hs.value==='short'?'short':get(st.base,F)===undefined?undefined:'standard');
+  set(st.work,S,hs.value==='sign'?true:get(st.base,S)===undefined?undefined:false);changed();render()};
  $$('[data-pv]',root).forEach(function(b){b.onclick=function(){PV.mode=+b.dataset.pv;PV.pick=null;render()}});
  var ax=$('#add-extra',root);if(ax)ax.onclick=function(){listAt('display_config.clock.additional_timezones').push({label:'',time_zone:{standard_utc_offset_minutes:0,dst_rule:'none'}});changed();render()};
  $$('[data-del-extra]',root).forEach(function(b){b.onclick=function(){listAt('display_config.clock.additional_timezones').splice(+b.dataset.delExtra,1);changed();render()}});
@@ -1669,7 +1726,7 @@ function pick(ks,o){var c={};ks.forEach(function(k){if(o[k]!==undefined&&o[k]!==
 var EDITABLE={display_config:['layout_template','loading_template','title_text','flight_display_speed','max_flights_behavior','metric_display','border_enable','border_brightness_percent','brightness_percent','anchor_airports','time_zone','clock_is_24hr','clock_show_seconds','clock','date_format','locale','display_enabled','sleep_time',
   'flight_display_seconds','flight_identity','weather','layout_overrides'],
  request_config:['radius_requests','data_filters','tracked_flights'],
- owned_config:['flight_source','follow_app','tracking_source','scroll_speed','progress_bar','heartbeat_enabled','weather_station',
+ owned_config:['flight_source','follow_app','tracking_source','scroll_speed','airline_first_word','hide_aircraft_maker','heading_degree_sign','progress_bar','heartbeat_enabled','weather_station',
   'tracked_landed_minutes','vendor_images','clock_in_rotation','weather_in_rotation','stats_url']};
 function edits(){var out={};Object.keys(EDITABLE).forEach(function(sec){var a=st.base[sec]||{},b=st.work[sec]||{},e={};
   EDITABLE[sec].forEach(function(k){if(!same(a[k],b[k]))e[k]=b[k]===undefined?null:trim(k,b[k])});

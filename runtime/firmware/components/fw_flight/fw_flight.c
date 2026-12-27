@@ -258,7 +258,8 @@ static void heading(const FwFlightSettings *s, double v, char *out, size_t cap){
     r = lroundf(f);
     deg = (unsigned)(r % 360 + 360) % 360u;
     if (s->units.trk_cardinal) copy(out, cap, names[((deg + 11) / 22) & 15]);
-    else if (s->trk_format) snprintf(out, cap < 16 ? cap : 16, "%u\xC2\xB0", deg);   /* 4.2 short: 225 degrees */
+    else if (s->trk_format || s->trk_degree)      /* 4.2 short: 225 degrees; owned: the same with its label */
+        snprintf(out, cap < 16 ? cap : 16, "%u\xC2\xB0", deg);
     else snprintf(out, cap < 16 ? cap : 16, "%udeg", deg);
 }
 
@@ -358,6 +359,78 @@ void fw_flight_short_airline(char *s, size_t cap){
     if (!*s || word_is(s, strlen(s), "British")) copy(s, cap, keep);
 }
 
+/* Countries and other common words of airline names, abbreviated: for a name
+ * still too long without its Airlines, in the FlightWall feed's own style
+ * ("Virgin Aust", "Air NZ"). Phrases first, then word by word. */
+void fw_flight_abbrev_airline(char *s, size_t cap){
+    static const char *const phrases[][2] = {
+        {"United Parcel Service", "UPS"}, {"Federal Express", "FedEx"}, {"British Airways", "British Air"},
+        {"New Zealand", "NZ"}, {"United Kingdom", "UK"}, {"United States", "US"}, {"United Arab Emirates", "UAE"},
+        {"Papua New Guinea", "PNG"}, {"Hong Kong", "HK"}, {NULL, NULL}};
+    static const char *const map[][2] = {
+        {"Australia", "Aust"}, {"Indonesia", "Indo"}, {"Philippines", "Phil"}, {"Philippine", "Phil"},
+        {"Malaysia", "Malay"}, {"Thailand", "Thai"}, {"Vietnam", "Viet"}, {"Canada", "Can"},
+        {"Argentina", "Arg"}, {"Argentinas", "Arg"}, {"Colombia", "Col"}, {"Germany", "Ger"},
+        {"Switzerland", "Swiss"}, {"Netherlands", "NL"}, {"Hungary", "Hun"}, {"Jordanian", "Jordan"},
+        {"Europe", "Euro"}, {"European", "Euro"}, {"America", "Amer"}, {"Atlantic", "Atl"}, {"Pacific", "Pac"},
+        {"Caribbean", "Carib"}, {"Mediterranean", "Med"}, {"International", "Intl"}, {"Internacional", "Intl"},
+        {"Regional", "Rgnl"}, {"Express", "Exp"}, {"Royal", "Ryl"}, {"Aviation", "Avn"},
+        {NULL, NULL}};
+    size_t k;
+    for (k = 0; phrases[k][0]; ++k) replace_all(s, cap, phrases[k][0], phrases[k][1]);
+    map_words(s, cap, map);
+}
+
+/* The first word alone, when it says which airline it is: "Air Canada" and
+ * "China Eastern" stay whole (false). */
+bool fw_flight_first_word(char *s){
+    static const char *const vague[] = {
+        "Air", "Aero", "All", "Alas", "Aerolineas", "American", "Atlantic", "Blue", "British", "Central", "China",
+        "Costa", "Eastern", "El", "Euro", "Fly", "Global", "Golden", "Great", "Hong", "International", "Jet", "La",
+        "Las", "Le", "Lineas", "Linhas", "Los", "Middle", "National", "New", "North", "Northern", "Pacific", "Papua",
+        "Private", "Regional", "Royal", "Sky", "South", "Southern", "Sun", "The", "Trans", "Transportes", "United",
+        "US", "West", "Western", "World", NULL};
+    char *sp;
+    size_t n;
+    int k;
+    while (*s == ' ') memmove(s, s + 1, strlen(s));
+    sp = strchr(s, ' ');
+    if (!sp) return false;
+    n = (size_t)(sp - s);
+    if (n < 3) return false;                      /* "LC Peru", "S7 Airlines" */
+    for (k = 0; vague[k]; ++k) if (word_is(s, n, vague[k])) return false;
+    *sp = 0;
+    return true;
+}
+
+/* The maker of an airliner or business jet, dropped when what is left still
+ * names the aircraft: "Boeing 737-800" -> "737-800", but "Cessna 172",
+ * "Embraer 190" and "Airbus Helicopters H145" stay. The community data's
+ * "Airbus A-330-300" becomes the FlightWall feed's "A330-300". */
+void fw_flight_drop_maker(char *s, size_t cap){
+    static const struct { const char *maker, *model; } MAKERS[] = {   /* model: how the rest must start; NULL: not with a digit */
+        {"Boeing", "7"}, {"Airbus", "A"}, {"Embraer", NULL}, {"Bombardier", NULL}, {"Canadair", NULL},
+        {"McDonnell Douglas", NULL}, {"McDonnell-Douglas", NULL}, {"Gulfstream Aerospace", NULL}, {"Gulfstream", "G"}, {"Douglas", "DC"}, {"Dassault", NULL},
+        {"British Aerospace", NULL}, {"De Havilland Canada", "DHC-8"}, {"De Havilland Canada", "Dash"},
+        {"De Havilland", "DHC-8"}, {"De Havilland", "Dash"}, {"Ilyushin", "Il"}, {"Tupolev", "Tu"},
+        {"Antonov", "An"}, {"Comac", NULL}, {"Sukhoi", "Superjet"}};
+    char keep[FW_FLIGHT_TEXT_MAX];
+    size_t k, len = strlen(s);
+    for (k = 0; k < sizeof MAKERS / sizeof MAKERS[0]; ++k) {
+        size_t n = strlen(MAKERS[k].maker);
+        const char *rest = s + n, *m = MAKERS[k].model;
+        if (len < n + 2 || *rest != ' ' || !word_is(s, n, MAKERS[k].maker)) continue;
+        while (*rest == ' ') ++rest;
+        if (!*rest) continue;
+        if (m ? strlen(rest) < strlen(m) || !word_is(rest, strlen(m), m) : *rest >= '0' && *rest <= '9') continue;
+        copy(keep, sizeof keep, rest);
+        if (m && !strcmp(m, "A") && keep[1] == '-' && keep[2] >= '0' && keep[2] <= '9')
+            memmove(keep + 1, keep + 2, strlen(keep + 2) + 1);
+        copy(s, cap, keep);
+        return;
+    }
+}
+
 /* level 1: International -> Intl, Regional -> Rgnl, Municipal -> Muni ...,
  * "Airport" dropped; level 2 also drops a last Intl, Rgnl or Muni. */
 void fw_flight_short_airport(char *s, size_t cap, int level){
@@ -371,7 +444,7 @@ void fw_flight_short_airport(char *s, size_t cap, int level){
     if (level >= 2) drop_last(s, kind);
 }
 
-static bool fits(const char *s, int w){ return w <= 0 || code_points(s) * 6 <= w; }
+static bool fits(const char *s, int w){ return w <= 0 || code_points(s) * 6 <= w + FW_LINE_SLACK; }
 
 static void expand(const FwFlightSettings *s, const FwFlight *f, const char *tmpl, char *out, size_t cap, int level){
     char v[FW_FLIGHT_TEXT_MAX];
@@ -397,7 +470,9 @@ static void expand(const FwFlightSettings *s, const FwFlight *f, const char *tmp
     SUB("{al_name}");
     callsign(s, f, v, sizeof v);                     SUB("{cs}");
     registration(f, v, sizeof v);                    SUB("{reg}");
-    cleaned_or_na(f->ac_name, v, sizeof v);          SUB("{ac_name}");
+    cleaned_or_na(f->ac_name, v, sizeof v);
+    if (s && s->hide_maker) fw_flight_drop_maker(v, sizeof v);
+    SUB("{ac_name}");
     origin(s, f, v, sizeof v);                       ALIAS_SHORT("{orig}"); SUB("{orig}");
     destination(s, f, v, sizeof v);                  ALIAS_SHORT("{dest}"); SUB("{dest}");
     if (strstr(out, "{orig_name}")) { origin_name(s, f, v, sizeof v); ALIAS_SHORT("{orig}"); SUB("{orig_name}"); }
@@ -587,10 +662,11 @@ int fw_flight_card_parts(const FwFlightSettings *s, const char *element, int x, 
 
 /* 4.2 (FUN_42009d70): an element showing just the airline takes the short
  * name when the full one does not fit. Owned: our own shortening ("JetBlue
- * Airways" -> "JetBlue") comes next, and what still does not fit scrolls
- * (stock cuts it with "..."). */
+ * Airways" -> "JetBlue") comes next, then abbreviations ("Virgin Aust"), then
+ * the owner's airline_first_word ("Virgin"); of what still does not fit the
+ * shortest scrolls (stock cuts it with "..."). */
 static bool airline_fit(const FwFlightSettings *s, const FwFlight *f, int w, char *out, size_t cap){
-    char name[FW_FLIGHT_TEXT_MAX], shorter[FW_FLIGHT_TEXT_MAX];
+    char name[FW_FLIGHT_TEXT_MAX], shorter[FW_FLIGHT_TEXT_MAX], first[FW_FLIGHT_TEXT_MAX];
     if (s->title != FW_TITLE_AIRLINE || !*f->al_name || w <= 0) return false;
     fw_flight_clean(f->al_name, name, sizeof name);
     if (!f->al_name_cut && fits(name, w)) { copy(out, cap, name); return true; }
@@ -600,8 +676,15 @@ static bool airline_fit(const FwFlightSettings *s, const FwFlight *f, int w, cha
     }
     copy(shorter, sizeof shorter, name);
     fw_flight_short_airline(shorter, sizeof shorter);
-    if (fits(shorter, w) || !*f->al_short) { copy(out, cap, shorter); return true; }
+    if (fits(shorter, w)) { copy(out, cap, shorter); return true; }
+    fw_flight_abbrev_airline(shorter, sizeof shorter);
+    copy(first, sizeof first, name);
+    if (!fits(shorter, w) && s->airline_first_word && fw_flight_first_word(first) && fits(first, w)) {
+        copy(out, cap, first);
+        return true;
+    }
     fw_flight_clean(f->al_short, out, cap);
+    if (!*out || code_points(shorter) < code_points(out)) copy(out, cap, shorter);
     return true;
 }
 
