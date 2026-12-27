@@ -12,3 +12,5 @@ idf_component_register(SRCS "fw_assets.c" "${lfs}/lfs.c" "${lfs}/lfs_util.c"
                        PRIV_INCLUDE_DIRS "${lfs}"
                        PRIV_REQUIRES spi_flash freertos)
 target_compile_definitions(${COMPONENT_LIB} PRIVATE LFS_READONLY LFS_NO_MALLOC LFS_NO_DEBUG)
+# Its assertions name their source file: keep the build folder (and the user name in it) out of the image.
+target_compile_options(${COMPONENT_LIB} PRIVATE "-fmacro-prefix-map=${lfs}=littlefs")
