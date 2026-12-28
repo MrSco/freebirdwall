@@ -83,6 +83,15 @@ TESTS = {
         'sources': [HERE / 'test_analytics.c', FIRMWARE / 'components/fw_analytics/fw_analytics.c'],
         'includes': [FIRMWARE / 'components/fw_analytics/include'],
     },
+    'test_stats_sync': {                            # main/stats.c, included by the test
+        'sources': [HERE / 'test_stats_sync.c', FIRMWARE / 'components/fw_analytics/fw_analytics.c'],
+        'includes': [HERE / 'stats_stubs', FIRMWARE / 'main', FIRMWARE / 'components/fw_analytics/include',
+                     FIRMWARE / 'components/fw_clock/include', FIRMWARE / 'components/fw_feed/include',
+                     FIRMWARE / 'components/fw_flight/include', FIRMWARE / 'components/fw_weather/include',
+                     FIRMWARE / 'components/fw_sync/include', FIRMWARE / 'components/fw_text/include',
+                     FIRMWARE / 'components/fw_screens/include', FIRMWARE / 'components/fw_logo/include',
+                     FIRMWARE.parent / 'net'],
+    },
     'test_games': {
         'sources': [HERE / 'test_games.c',
                     FIRMWARE / 'components/fw_games/fw_pong.c',

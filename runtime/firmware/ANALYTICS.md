@@ -63,7 +63,12 @@ and draw the heat map and rankings in the browser.
     `http://192.168.1.50:8090`) and run `py desk/stats_server.py` on a NAS, Pi,
     or home server. The wall restores its checkpoint on boot (`GET /checkpoint`)
     and backs up every 15 minutes when new sightings arrive or on demand
-    (`POST /api/stats/sync` → `PUT /checkpoint`).
+    (`POST /api/stats/sync` → `PUT /checkpoint`). Nothing is saved there before
+    the server has answered the restore (its checkpoint, or 404 for none), so the
+    counts since a restart never replace the history. Without an answer the wall
+    asks again after 1, 2, 4 and 8 minutes, then every 15; the checkpoint then
+    replaces what was counted meanwhile. A checkpoint restored from the browser
+    settles it too.
 
 ## Verification
 
@@ -72,5 +77,8 @@ and draw the heat map and rankings in the browser.
   aircraft type / airport top-K rankings, async route backfill, rarity lookup,
   heatmap Bresenham tracks + relocation reset, JSON export, a 120-aircraft feed, and v4 checkpoint
   round-trip + corruption checks.
+- `tests/test_stats_sync.c` (via `tests/run_host_tests.py`): `main/stats.c` against
+  a simulated server and shared block: restore after a restart, retries, and no
+  backup before the restore is settled.
 - `desk/test_stats_server.py`: LAN/NAS checkpoint server round-trip and header
   validation.

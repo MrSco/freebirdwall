@@ -22,17 +22,21 @@ static uint32_t s_now;             /* set by fw_stats_begin, used by its flights
 static int s_offset;
 static bool s_ready;
 
+#define CLOCK_SET 1700000000u
+#define SYNC_EVERY_MS (15u * 60u * 1000u)
+#define SYNC_RETRY_MS (60u * 1000u)   /* a restore that got no answer: again after 1, 2, 4, 8, then every 15 min */
+#define SYNC_IO_MS 6000u
+
 /* Optional LAN/NAS HTTP checkpoint backup (plain HTTP on local network). */
 static char s_sync_url[100];
 static volatile bool s_sync_want;
-static bool s_sync_restored, s_sync_tried_restore;
+static bool s_sync_restored;
+/* The server's copy was loaded, or it has none. Until then nothing is saved
+ * there: the counts since the restart would replace the history. */
+static bool s_sync_settled;
 static uint32_t s_sync_saved_sightings;
-static uint32_t s_sync_last_ms;
+static uint32_t s_sync_last_ms, s_sync_retry_ms = SYNC_RETRY_MS;
 static FwStatsSyncStatus s_sync_st;
-
-#define CLOCK_SET 1700000000u
-#define SYNC_EVERY_MS (15u * 60u * 1000u)
-#define SYNC_IO_MS 6000u
 
 static uint32_t now_ms(void){ return (uint32_t)(esp_timer_get_time() / 1000); }
 
@@ -67,7 +71,9 @@ void fw_stats_set_sync_url(const char *url){
     } else {
         if (strcmp(s_sync_url, url) != 0) {
             snprintf(s_sync_url, sizeof s_sync_url, "%s", url);
-            s_sync_tried_restore = false;
+            s_sync_settled = false;
+            s_sync_last_ms = 0;
+            s_sync_retry_ms = SYNC_RETRY_MS;
         }
         s_sync_st.configured = true;
     }
@@ -225,7 +231,10 @@ bool fw_stats_checkpoint_load(const uint8_t *buf, size_t len){
     if (!s_an) return false;
     xSemaphoreTake(s_lock, portMAX_DELAY);
     ok = fw_an_load(s_an, buf, len);
-    if (ok) s_sync_saved_sightings = s_an->total_sightings;
+    if (ok) {
+        s_sync_saved_sightings = s_an->total_sightings;
+        s_sync_settled = true;      /* from the browser too: the server's copy must not replace it */
+    }
     xSemaphoreGive(s_lock);
     return ok;
 }
@@ -333,25 +342,23 @@ static int http_status_and_body(FwEspTransport *t, uint8_t *body, size_t cap, si
     }
 done:
     if (out_len) *out_len = blen;
+    if (content_len >= 0 && (long)blen < content_len) return -1;     /* cut off */
     return status;
 }
 
-static void sync_transfer(const char *url, bool restore){
+/* buf: the shared block, taken by the caller. */
+static void sync_transfer(const char *url, bool restore, uint8_t *buf){
     char host[64], port[8], path[96], req[256];
     FwEspTransport t;
-    uint8_t *buf;
     size_t len = 0;
     int status = 0;
-    bool ok = false;
-    if (!parse_url(url, host, sizeof host, port, sizeof port, path, sizeof path)) return;
-    buf = fw_big_take(0);
-    if (!buf || fw_big_bytes < FW_AN_BLOB_MAX) { if (buf) fw_big_give(); return; }
+    bool ok = false, go = parse_url(url, host, sizeof host, port, sizeof port, path, sizeof path);
     if (!restore) {
         len = fw_stats_checkpoint_save(buf, FW_AN_BLOB_MAX);
-        if (!len) { fw_big_give(); return; }
+        if (!len) go = false;
     }
     fw_esp_transport_init(&t);
-    if (fw_esp_transport_connect(&t, host, port, SYNC_IO_MS)) {
+    if (go && fw_esp_transport_connect(&t, host, port, SYNC_IO_MS)) {
         int rlen;
         if (restore) {
             rlen = snprintf(req, sizeof req,
@@ -373,7 +380,6 @@ static void sync_transfer(const char *url, bool restore){
         }
         fw_esp_transport_close(&t);
     }
-    fw_big_give();
     {
         time_t now = time(NULL);
         xSemaphoreTake(s_lock, portMAX_DELAY);
@@ -382,6 +388,11 @@ static void sync_transfer(const char *url, bool restore){
         if (now >= (time_t)CLOCK_SET) s_sync_st.last_at = (uint32_t)now;
         if (restore) {
             if (ok) { s_sync_restored = true; s_sync_st.restored = true; s_sync_st.ok = true; }
+            /* 404: nothing saved yet; a complete 200 that does not load never will. Anything
+             * else (no answer, cut off, the server's own trouble) may still bring it. */
+            if (status == 200 || status == 404) s_sync_settled = true;
+            else s_sync_want = false;                       /* "Back up now" has had its answer */
+            s_sync_st.pending = s_sync_want;
         } else {
             s_sync_st.ok = ok;
             if (ok && s_an) s_sync_saved_sightings = s_an->total_sightings;
@@ -398,25 +409,29 @@ static void sync_transfer(const char *url, bool restore){
 
 void fw_stats_sync_step(void){
     char url[100];
-    bool do_restore = false, do_backup = false;
-    uint32_t now = now_ms(), sightings = 0;
-    if (!s_an || !s_lock || time(NULL) < (time_t)CLOCK_SET) return;
+    bool restore, again, due;
+    uint32_t now = now_ms(), since;
+    uint8_t *buf;
+    if (!s_an || !s_lock || time(NULL) < (time_t)CLOCK_SET || fw_big_bytes < FW_AN_BLOB_MAX) return;
     xSemaphoreTake(s_lock, portMAX_DELAY);
     snprintf(url, sizeof url, "%s", s_sync_url);
-    sightings = s_an->total_sightings;
-    if (url[0]) {
-        if (!s_sync_tried_restore) {
-            s_sync_tried_restore = true;
-            do_restore = true;
-        } else if (s_sync_want) {
-            s_sync_want = false;
-            do_backup = true;
-        } else if (sightings != s_sync_saved_sightings && (!s_sync_last_ms || now - s_sync_last_ms >= SYNC_EVERY_MS)) {
-            do_backup = true;
-        }
-    }
+    since = now - s_sync_last_ms;
+    again = s_sync_last_ms != 0;
+    restore = !s_sync_settled;
+    due = s_sync_want || (restore ? !again || since >= s_sync_retry_ms
+                                  : s_an->total_sightings != s_sync_saved_sightings &&
+                                        (!again || since >= SYNC_EVERY_MS));
     xSemaphoreGive(s_lock);
-    if (!url[0] || (!do_restore && !do_backup)) return;
+    if (!url[0] || !due) return;
+    /* Lent out (after a restart, to the route probe for half a minute): nothing
+     * has been tried yet, so the next pass does it. */
+    if (!(buf = fw_big_take(0))) return;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
     s_sync_last_ms = now ? now : 1;
-    sync_transfer(url, do_restore);
+    if (!restore) s_sync_want = false;
+    else if (again && since >= s_sync_retry_ms && s_sync_retry_ms < SYNC_EVERY_MS)
+        s_sync_retry_ms = s_sync_retry_ms * 2 < SYNC_EVERY_MS ? s_sync_retry_ms * 2 : SYNC_EVERY_MS;
+    xSemaphoreGive(s_lock);
+    sync_transfer(url, restore, buf);
+    fw_big_give();
 }
