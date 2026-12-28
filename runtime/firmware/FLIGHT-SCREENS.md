@@ -181,7 +181,9 @@ Where the aircraft position comes from:
   they are at that airport, 0 at the origin, 100 at the destination
   (`fw_ground_progress`); both or neither in an area: looked up last. A position counts for
   3 minutes. The lookup runs on the feed task between polls (one TLS
-  connection at a time, the shared block as arena) and reads the answer byte
+  connection at a time, the shared block as arena; it first gives the logo of
+  a flight just listed up to half a second to be decoded there,
+  `tests/test_logo_ahead.py`) and reads the answer byte
   by byte: no JSON document, five 24-byte static slots, no heap. The log has
   counts only (`progress_fix`).
 

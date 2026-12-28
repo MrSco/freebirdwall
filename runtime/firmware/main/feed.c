@@ -25,6 +25,7 @@
 #include "esp_timer.h"
 #include "nvs.h"
 #include "esp32_transport.h"
+#include "big_buffer.h"
 #include "memory_probe.h"
 #include "games_server.h"
 #include "wifi_link.h"
@@ -182,7 +183,13 @@ static void fix_step(void){
     xSemaphoreGive(s_lock);
     if (!hex[0]) return;
     for (int i = 0; i < 6; ++i) hex[i] = (char)(hex[i] >= 'A' && hex[i] <= 'F' ? hex[i] + 32 : hex[i]);
+    /* This runs right after a new list, when the screens may be about to decode
+     * a new flight's logo in the block this request needs for a second or two.
+     * They notice the list only at their next frame, so ask on their behalf: the
+     * request then waits for the logo, at most half a second (https_get.h). */
+    fw_big_want(true);
     rc = fw_position_fix(hex, &lat, &lon, &ground, &status);
+    fw_big_want(false);
     /* its own slot, else one no shown flight uses, else the oldest */
     xSemaphoreTake(s_lock, portMAX_DELAY);
     if (!(slot = fix_for(hex))) {
