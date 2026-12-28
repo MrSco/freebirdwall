@@ -165,7 +165,7 @@ bool fw_weather_vis(const FwWeather *w, const FwWeatherSettings *st, int style, 
 }
 
 static void thousands(long v, char *out, size_t cap){
-    char digits[16], buf[24];
+    char digits[24], buf[24];
     size_t n, i, k = 0;
     snprintf(digits, sizeof digits, "%ld", v < 0 ? -v : v);
     n = strlen(digits);
