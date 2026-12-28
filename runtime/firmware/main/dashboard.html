@@ -58,7 +58,7 @@ nav .rest button[aria-current]{color:var(--accent);background:var(--panel2)}
 .legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--dim);font-size:12px;margin-top:6px}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
 .grid{display:grid;gap:14px;align-items:start}
-@media (min-width:820px){.grid.two{grid-template-columns:1fr 1fr}}
+@media (min-width:820px){.grid.two{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;min-width:0}
 .card h2{font-size:17px;margin:0 0 2px}
 .card .sub{color:var(--dim);font-size:14px;margin:0 0 6px}
@@ -123,7 +123,7 @@ input[type=range]{flex:1;min-width:0;accent-color:var(--accent);height:32px;marg
 #toast{position:fixed;left:50%;top:12px;transform:translate(-50%,-160%);z-index:20;background:var(--text);color:var(--bg);padding:10px 16px;border-radius:12px;font-weight:600;transition:transform .2s;max-width:calc(100vw - 32px);text-align:center;box-shadow:0 6px 20px rgba(0,0,0,.3)}
 #toast.show{transform:translate(-50%,0)}
 .hidden{display:none!important}
-.console{margin:8px 0 0;max-height:320px;overflow:auto;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px;font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-all}
+.console{margin:8px 0 0;height:320px;overflow:auto;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px;font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-all}
 .pv-card{margin-bottom:14px}
 .pv-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px}
 .pv-head h2{margin:0}
@@ -161,11 +161,19 @@ details.adv[open] summary{margin-bottom:8px}
 .an-sub{display:flex;gap:6px;flex-wrap:wrap}
 .an-sub button{flex:1 1 70px;min-height:38px;border:1px solid var(--line);background:var(--panel);border-radius:99px;padding:6px 12px;cursor:pointer;font-weight:600;font-size:14px}
 .an-sub button[aria-pressed=true]{background:var(--text);color:var(--bg);border-color:var(--text)}
-.an-map{height:320px;border-radius:12px;border:1px solid var(--line);background:#07080d;overflow:hidden;position:relative;z-index:0}
+.an-map{height:420px;border-radius:12px;border:1px solid var(--line);overflow:hidden;position:relative;z-index:0}
+.an-map,.an-map.leaflet-container{background:#0d1b1f}
 .an-map .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.68) contrast(1.12) saturate(.45)}
-@media (max-width:600px){.an-map{height:270px}}
+@media (min-width:820px){.an-map{height:520px}}
+@media (max-width:600px){.an-map{height:340px}}
+/* Tiles overlap by a pixel: turned dark, the hairline between two of them shows bright. */
+.an-map.leaflet-container img.leaflet-tile{width:257px!important;height:257px!important;mix-blend-mode:normal}
+.an-map .leaflet-bar a{background:var(--panel);color:var(--text);border-color:var(--line)}
+.an-map .leaflet-bar a.leaflet-disabled{color:var(--dim)}
+.an-map.leaflet-container .leaflet-control-attribution{background:rgba(10,12,18,.7);color:#9aa7ba;font-size:11px}
+.an-map.leaflet-container .leaflet-control-attribution a{color:#b9c6d8}
 .an-scale{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:12px;color:var(--dim)}
-.an-grad{flex:1;height:7px;border-radius:99px;background:linear-gradient(90deg,#2a0b5e 0%,#7a1fa2 25%,#d8347a 52%,#fb8c2c 78%,#ffe46b 92%,#fffbe0 100%)}
+.an-grad{flex:1;height:7px;border-radius:99px;background:linear-gradient(90deg,#3a2408 0%,#96460a 12%,#cd7010 35%,#f6aa22 62%,#ffda5c 84%,#fffad6 100%)}
 .an-meta{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
 .an-meta>div{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-width:0}
 .an-meta small{display:block;color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:.03em}
@@ -321,6 +329,20 @@ document.addEventListener('click',function(e){if(st.more&&e.target.isConnected&&
 document.addEventListener('keydown',function(e){if(e.key==='Escape')moreClose(true)});
 if(PHONE.addEventListener)PHONE.addEventListener('change',nav);else PHONE.addListener(nav);
 
+/* Two columns on a wide screen: each card goes under the shorter one, so that
+ * a short card leaves no hole beside a tall one. Cards keep their side while a
+ * section stays open: switching something on must not make others jump. */
+var WIDE=window.matchMedia('(min-width:820px)'),SIDES={};
+function pack(root){if(!WIDE.matches)return;
+ if(SIDES.tab!==st.tab)SIDES={tab:st.tab};
+ $$('.grid.two',root).forEach(function(g){if(!g.offsetWidth)return;
+  var cards=[].slice.call(g.children),h=[0,0],
+   sides=SIDES[cards.length]||(SIDES[cards.length]=cards.map(function(c){var s=h[1]<h[0]?1:0;h[s]+=c.offsetHeight+14;return s}));
+  [0,1].forEach(function(s){var col=document.createElement('div');col.className='grid';
+   cards.forEach(function(c,i){if(sides[i]===s)col.appendChild(c)});g.appendChild(col)})})}
+function widened(){SIDES={};if(key&&st.doc)render()}
+if(WIDE.addEventListener)WIDE.addEventListener('change',widened);else WIDE.addListener(widened);
+
 /* ------------------------------------------------------------ field builders (bound to st.work by path) */
 function val(path,dflt){var v=get(st.work,path);return v===undefined?dflt:v}
 function hint(h){return h?'<small>'+h+'</small>':''}
@@ -410,7 +432,6 @@ function headingStyle(){var P='display_config.metric_display.trk_format',v=val(P
   [['standard','Trk:225deg'],['sign','Trk:225°'],['short','225°']].map(function(o){return '<option value="'+o[0]+'"'+(v===o[0]?' selected':'')+'>'+o[1]+'</option>'}).join('')+'</select></div>'}
 function viewDisplay(){var P='display_config.',sleepOn=!!get(st.work,P+'sleep_time');
  return pvCard()+'<div class="grid two">'+
- '<div class="grid">'+
  card('Flight card','What each flight shows.',
   seg(P+'title_text',[['airline','Airline'],['callsign','Callsign'],['registration','Registration']],'airline','Title')+
   seg(P+'flight_identity',[['callsign','Callsign · ANZ7'],['iata_flight_number','Flight number · NZ7']],'callsign','Callsigns show as','The flight number when the flight data has one (the FlightWall service sends it)')+
@@ -424,8 +445,7 @@ function viewDisplay(){var P='display_config.',sleepOn=!!get(st.work,P+'sleep_ti
   (get(st.work,'owned_config.progress_bar')?'<p class="note" style="margin-top:0">'+(get(st.work,'owned_config.flight_source')==='community'?
    'From the positions the wall already has. Flights with no known route show no bar.':
    'The FlightWall service sends no positions, so the wall looks each flight on screen up on adsb.fi, about once a minute. Flights adsb.fi cannot see show no bar.')+'</p>':''))+
- linesCard()+slotsCard()+(quietNow()==='WEATHER'||get(st.work,'owned_config.weather_in_rotation')?weatherCard():'')+'</div>'+
- '<div class="grid">'+
+ linesCard()+slotsCard()+(quietNow()==='WEATHER'||get(st.work,'owned_config.weather_in_rotation')?weatherCard():'')+
  card('Brightness','',
   range(P+'brightness_percent',1,100,15,'Brightness','%')+
   sw(P+'border_enable',false,'Border','A coloured frame around each flight')+
@@ -436,7 +456,6 @@ function viewDisplay(){var P='display_config.',sleepOn=!!get(st.work,P+'sleep_ti
   '<div class="field row" data-field="'+P+'sleep_time"><label for="sleepOn">Sleep schedule<small>Dims the wall overnight</small></label><label class="sw"><input type="checkbox" id="sleepOn"'+(sleepOn?' checked':'')+'><span></span></label></div>'+
   (sleepOn?'<div class="two-col">'+timeIn(P+'sleep_time.start','From')+timeIn(P+'sleep_time.end','Until')+'</div>'+
    range(P+'sleep_time.sleep_brightness_percent',0,100,0,'Brightness while asleep','%','0 turns the panel off'):''))+
- '</div>'+
  card('Units','',
   '<div class="two-col">'+sel(P+'metric_display.alt_b_unit',ALT,'meters','Altitude')+sel(P+'metric_display.vel_unit',VEL,'kmh','Speed')+
   sel(P+'metric_display.vr_unit',VR,'kmh','Climb rate')+sel(P+'metric_display.dist_unit',DIST,'meters','Distance')+'</div>'+
@@ -493,7 +512,6 @@ function viewFlights(){var Q='request_config.',zones=get(st.work,Q+'radius_reque
    (tracked.length?' Tracked flights are found by their callsign, one lookup a minute; “Stop after it lands” lasts until the wall restarts.':''):
    'The FlightWall service, with the wall\'s own account: routes, tracked flights and aircraft types.')+'</p>')+
  viewAreas(zones)+
- '<div class="grid">'+
  card('Which aircraft','',
   sw(Q+'data_filters.show_commercial_ac',true,'Airliners')+sw(Q+'data_filters.show_smalljet_ac',true,'Business jets')+
   sw(Q+'data_filters.show_light_ac',true,'Light aircraft')+sw(Q+'data_filters.show_heli_ac',true,'Helicopters')+
@@ -510,7 +528,7 @@ function viewFlights(){var Q='request_config.',zones=get(st.work,Q+'radius_reque
   (tracked.length?seg('owned_config.tracked_landed_minutes',[[5,'5 min'],[15,'15 min'],[30,'30 min']],15,'After landing, stay on the wall for',
    'Then a flight set to stop is dropped; the others are looked for again next time they fly')+'':'')+
   (tracked.length<8?'<div class="field"><label for="track-in">Track a flight<small>Airline code and number, e.g. DL1234</small></label><div class="add"><input type="text" id="track-in" maxlength="11" placeholder="DL1234" autocomplete="off" autocapitalize="characters"><button type="button" class="btn" id="track-add">Track</button></div></div>':''))+
- '</div></div>'}
+ '</div>'}
 /* Tracked flights on community data: times estimated by the wall, or from the
  * owner's own FlightAware AeroAPI key (kept on the wall, never shown again) */
 function aeroView(){var on=get(st.work,'owned_config.tracking_source')==='aeroapi',t=st.track||{};
@@ -902,59 +920,74 @@ function anAgg(daysMap,curDay,span){
  return {flights:flights,mins:mins,routes:routes,daysWith:daysWith,lo:lo,hi:curDay,
   airlines:sortMap(al),types:sortMap(tp),orig:sortMap(og),dest:sortMap(ds)}}
 
+/* Amber to gold to near white, brighter all the way. */
+var HEAT=[[0,120,52,8,0],[.12,150,70,10,.34],[.35,205,112,16,.66],[.62,246,170,34,.88],[.84,255,218,92,.97],[1,255,250,214,1]];
 function heatColor(t){
- /* Purple -> magenta -> orange -> warm yellow -> white-hot */
  t=Math.max(0,Math.min(1,t));
- var stops=[[0,38,10,95,0],[.14,98,24,158,.52],[.38,200,46,138,.78],[.66,248,125,44,.90],[.88,255,210,78,.97],[1,255,252,224,1]];
- for(var i=1;i<stops.length;i++)if(t<=stops[i][0]){
-  var a=stops[i-1],b=stops[i],f=(t-a[0])/(b[0]-a[0]);
-  return [Math.round(a[1]+(b[1]-a[1])*f),Math.round(a[2]+(b[2]-a[2])*f),Math.round(a[3]+(b[3]-a[3])*f),a[4]+(b[4]-a[4])*f]}
- return [255,252,224,1]}
+ for(var i=1;t>HEAT[i][0];)i++;
+ var a=HEAT[i-1],b=HEAT[i],f=(t-a[0])/(b[0]-a[0]);
+ return [1,2,3,4].map(function(k){return a[k]+(b[k]-a[k])*f})}
 
-/* The heat map is one density field, not a pile of glowing blobs: the grid's
-   hit counts are spread by a Gaussian blur, scaled against the field's own
-   busiest stretch, and colored once. Overlapping corridors therefore cannot
-   add up to white the way stacked 'lighter' blobs did; only the busiest ~1.5%
-   of the painted area reaches the hot end, however long the wall has counted. */
+/* Blurs the square field f (side W) in place, both ways, by sp pixels. */
+function heatBlur(f,W,sp){
+ var R=Math.ceil(sp*2.6),ker=[],sum=0,g=new Float32Array(W*W),x,y,k,s,o;
+ for(k=-R;k<=R;k++){ker[k+R]=Math.exp(-k*k/(2*sp*sp));sum+=ker[k+R]}
+ for(k=0;k<=2*R;k++)ker[k]/=sum;
+ for(y=0;y<W;y++)for(o=y*W,x=0;x<W;x++){s=0;for(k=Math.max(-R,-x);k<=R&&x+k<W;k++)s+=f[o+x+k]*ker[k+R];g[o+x]=s}
+ for(x=0;x<W;x++)for(y=0;y<W;y++){s=0;for(k=Math.max(-R,-y);k<=R&&y+k<W;k++)s+=g[(y+k)*W+x]*ker[k+R];f[y*W+x]=s}
+ return f}
+
+/* The wall keeps one level a cell, each standing for 1.5 times the flights of
+   the one below, so a quiet route still shows beside a runway a hundred times
+   busier. The picture is one field, not a pile of glowing dots: levels are
+   blurred a little so that cells join into lines, and most of the average level
+   around each spot is taken off, so that corridors stand out where traffic is
+   everywhere. Where the watch circles end it fades out. */
 function anHeatImage(h,sigma){
- var n=h.n||40,ss=n>48?3:4,W=n*ss;
- sigma=Math.round(Math.max(0.55,Math.min(4,sigma))*4)/4;
- if(h._img&&h._img.sigma===sigma)return h._img;
- var sp=sigma*ss,R=Math.ceil(sp*3),Wp=W+2*R,i,x,y,k;
- var f=new Float32Array(Wp*Wp),g=new Float32Array(Wp*Wp),ker=new Float32Array(2*R+1);
- for(k=-R;k<=R;k++)ker[k+R]=Math.exp(-k*k/(2*sp*sp));
- h.cells.forEach(function(e){var idx=e[0],v=e[1],gx=idx%n,gy=(idx-gx)/n;if(gy>=n||!(v>0))return;
-  for(var sy=0;sy<ss;sy++)for(var sx=0;sx<ss;sx++)f[(R+gy*ss+sy)*Wp+R+gx*ss+sx]=v});
- for(y=0;y<Wp;y++)for(x=0;x<Wp;x++){var s=0,a=Math.max(0,x-R),b=Math.min(Wp-1,x+R);
-  for(k=a;k<=b;k++)s+=f[y*Wp+k]*ker[k-x+R];g[y*Wp+x]=s}
- var fmax=0;
- for(x=0;x<Wp;x++)for(y=0;y<Wp;y++){var s2=0,a2=Math.max(0,y-R),b2=Math.min(Wp-1,y+R);
-  for(k=a2;k<=b2;k++)s2+=g[k*Wp+x]*ker[k-y+R];f[y*Wp+x]=s2;if(s2>fmax)fmax=s2}
- var cv=document.createElement('canvas');cv.width=cv.height=Wp;
- if(fmax>0){
-  var lit=[];for(i=0;i<f.length;i++)if(f[i]>fmax*0.01)lit.push(f[i]);
-  lit.sort(function(p,q){return p-q});
-  var ref=Math.max(fmax*0.3,lit[Math.floor((lit.length-1)*0.985)]||fmax);
-  var cx=cv.getContext('2d'),img=cx.createImageData(Wp,Wp),d=img.data;
-  for(i=0;i<f.length;i++){var t=Math.pow(Math.min(1,f[i]/ref),0.8);if(t<0.02)continue;
-   var col=heatColor(t);d[i*4]=col[0];d[i*4+1]=col[1];d[i*4+2]=col[2];d[i*4+3]=Math.round(col[3]*235)}
-  cx.putImageData(img,0,0)}
- h._img={sigma:sigma,cv:cv,pad:R/ss};
+ var n=h.n,ss=n>48?3:4,W=n*ss,i,x,y;
+ sigma=Math.round(Math.max(0.6,Math.min(4,sigma))*5)/5;
+ var rims=anHeatRims(h),id=sigma+'/'+JSON.stringify(rims);
+ if(h._img&&h._img.id===id)return h._img;
+ var f=new Float32Array(W*W),wide=new Float32Array(n*n),v;
+ for(i=0;i<n*n;i++){v=parseInt(h.levels.charAt(i),16);if(!v)continue;
+  wide[i]=v;
+  for(y=0;y<ss;y++)for(x=0;x<ss;x++)f[(Math.floor(i/n)*ss+y)*W+i%n*ss+x]=v}
+ heatBlur(f,W,sigma*ss);heatBlur(wide,n,5);
+ var lit=[];
+ for(y=0;y<W;y++)for(x=0;x<W;x++){i=y*W+x;v=f[i];
+  f[i]=v=v<0.15?0:Math.max(0,v-0.85*wide[Math.floor(y/ss)*n+Math.floor(x/ss)]);
+  if(v)lit.push(v)}
+ lit.sort(function(p,q){return p-q});
+ var top=lit.length?Math.max(1.5,lit[Math.floor((lit.length-1)*0.99)]):1;
+ var cv=document.createElement('canvas');cv.width=cv.height=W;
+ var cx=cv.getContext('2d'),img=cx.createImageData(W,W),d=img.data;
+ for(y=0;y<W;y++)for(x=0;x<W;x++){i=y*W+x;if(!f[i])continue;
+  var c,fade=1;
+  if(rims.length){fade=0;rims.forEach(function(r){var dx=(x+.5)/ss-r[0],dy=(y+.5)/ss-r[1],q=Math.max(0,Math.min(1,(r[2]-Math.sqrt(dx*dx+dy*dy))/r[3]));fade=Math.max(fade,q*q*(3-2*q))})}
+  c=heatColor(Math.pow(Math.min(1,f[i]/top),1.3)*fade);
+  d[i*4]=c[0];d[i*4+1]=c[1];d[i*4+2]=c[2];d[i*4+3]=255*c[3]}
+ cx.putImageData(img,0,0);
+ h._img={id:id,cv:cv};
  return h._img}
 
+/* The watch circles on the grid, [x,y,outer edge,width of the fade] in cells.
+   Community data stops at them; the lookups for FlightWall data may not. */
+function anHeatRims(h){
+ var sp=anHeatSpan(h),n=h.n,ky=n/(2*sp.dlat)/111.32;
+ if(get(st.doc||{},'owned_config.flight_source')!=='community')return [];
+ return anZones().map(function(z){var r=(z.radius_km||15)*ky;
+  return [(z.longitude-sp.lon+sp.dlon)*n/(2*sp.dlon),(sp.lat+sp.dlat-z.latitude)*n/(2*sp.dlat),r+1,r*.14+1].map(function(v){return Math.round(v*10)/10})})}
+
 /* Paint the heat grid whose outer edges land on (x0,y0)-(x1,y1); minPx keeps
-   the glow at least that wide on screen when the cells are tiny. */
+   the lines at least that wide on screen when the cells are tiny. */
 function anDrawHeat(ctx,h,x0,y0,x1,y1,minPx){
- var n=h.n||40,cw=(x1-x0)/n,ch=(y1-y0)/n,im=anHeatImage(h,minPx/Math.max(0.01,Math.min(cw,ch)));
+ var im=anHeatImage(h,minPx/Math.max(0.01,Math.min((x1-x0)/h.n,(y1-y0)/h.n)));
  ctx.save();ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
- ctx.drawImage(im.cv,x0-im.pad*cw,y0-im.pad*ch,(n+2*im.pad)*cw,(n+2*im.pad)*ch);
+ ctx.drawImage(im.cv,x0,y0,x1-x0,y1-y0);
  ctx.restore()}
 
-function anHeatSpan(h){
- if(!h)return null;
- if(h.dlat>0&&h.dlon>0)return {lat:h.lat,lon:h.lon,dlat:h.dlat,dlon:h.dlon};
- var r=h.r||15,cl=Math.max(0.05,Math.cos(h.lat*Math.PI/180));
- return {lat:h.lat,lon:h.lon,dlat:(r*1.1)/111.32,dlon:(r*1.1)/(111.32*cl)}}
+function anZones(){return (get(st.work||st.doc||{},'request_config.radius_requests')||[]).filter(function(z){return z.latitude!=null&&z.longitude!=null})}
+function anHeatSpan(h){return h&&h.dlat>0&&h.dlon>0?{lat:h.lat,lon:h.lon,dlat:h.dlat,dlon:h.dlon}:null}
 
 function anPaintHeat(){
  if(!AN.map||!AN.canvas)return;
@@ -974,41 +1007,40 @@ function anPaintHeat(){
     var rad=(90-trk)*Math.PI/180,len=14;
     var x2=pt.x-Math.cos(rad)*len,y2=pt.y+Math.sin(rad)*len;
     var gr=ctx.createLinearGradient(pt.x,pt.y,x2,y2);
-    gr.addColorStop(0,'rgba(255,220,90,.85)');gr.addColorStop(.5,'rgba(248,110,55,.45)');gr.addColorStop(1,'rgba(120,25,165,0)');
+    gr.addColorStop(0,'rgba(255,218,92,.85)');gr.addColorStop(.5,'rgba(246,170,34,.45)');gr.addColorStop(1,'rgba(150,70,10,0)');
     ctx.strokeStyle=gr;ctx.lineWidth=3.5;ctx.beginPath();ctx.moveTo(pt.x,pt.y);ctx.lineTo(x2,y2);ctx.stroke()}
    var rg=ctx.createRadialGradient(pt.x,pt.y,0,pt.x,pt.y,11);
-   rg.addColorStop(0,'rgba(255,245,190,.85)');rg.addColorStop(.4,'rgba(248,120,50,.42)');rg.addColorStop(1,'rgba(110,24,160,0)');
+   rg.addColorStop(0,'rgba(255,250,214,.85)');rg.addColorStop(.4,'rgba(246,170,34,.42)');rg.addColorStop(1,'rgba(150,70,10,0)');
    ctx.fillStyle=rg;ctx.beginPath();ctx.arc(pt.x,pt.y,11,0,6.2832);ctx.fill()});
   return}
  var h=AN.data&&AN.data.stats&&AN.data.stats.heat,sp=anHeatSpan(h);
- if(!sp||!h.cells||!h.cells.length)return;
+ if(!sp||!h.levels)return;
  var nw=map.latLngToContainerPoint([sp.lat+sp.dlat,sp.lon-sp.dlon]);
  var se=map.latLngToContainerPoint([sp.lat-sp.dlat,sp.lon+sp.dlon]);
  anDrawHeat(ctx,h,nw.x,nw.y,se.x,se.y,2.5)}
 
-function anViewBounds(L){
- var zones=(get(st.work||st.doc||{},'request_config.radius_requests')||[]).filter(function(z){return z.latitude!=null&&z.longitude!=null});
- if(AN.ex){
-  var rKm=AN.ex.dist*1.852,cl=Math.max(0.05,Math.cos(AN.ex.lat*Math.PI/180));
-  var dl=rKm/111.32,do_=rKm/(111.32*cl);
-  return {bounds:L.latLngBounds([[AN.ex.lat-dl,AN.ex.lon-do_],[AN.ex.lat+dl,AN.ex.lon+do_]]),
-          key:'E'+AN.ex.lat.toFixed(3)+','+AN.ex.lon.toFixed(3)+','+AN.ex.dist}}
- if(AN.areaIdx>=0&&AN.areaIdx<zones.length){
-  var z=zones[AN.areaIdx],r=z.radius_km||15,cl2=Math.max(0.05,Math.cos(z.latitude*Math.PI/180));
-  var dl2=(r*1.25)/111.32,do2=(r*1.25)/(111.32*cl2);
-  return {bounds:L.latLngBounds([[z.latitude-dl2,z.longitude-do2],[z.latitude+dl2,z.longitude+do2]]),
-          key:'Z'+AN.areaIdx+':'+z.latitude.toFixed(3)+','+z.longitude.toFixed(3)+','+Math.round(r)}}
- var h=AN.data&&AN.data.stats&&AN.data.stats.heat,sp=anHeatSpan(h);
- if(sp){
-  return {bounds:L.latLngBounds([[sp.lat-sp.dlat,sp.lon-sp.dlon],[sp.lat+sp.dlat,sp.lon+sp.dlon]]),
-          key:'A'+sp.lat.toFixed(3)+','+sp.lon.toFixed(3)+','+sp.dlat.toFixed(3)+','+sp.dlon.toFixed(3)}}
- if(zones.length){
-  var b=null;
-  zones.forEach(function(z){var r=z.radius_km||15,cl3=Math.max(0.05,Math.cos(z.latitude*Math.PI/180)),
-   dl3=r/111.32,do3=r/(111.32*cl3),zb=L.latLngBounds([[z.latitude-dl3,z.longitude-do3],[z.latitude+dl3,z.longitude+do3]]);
-   b=b?b.extend(zb):zb});
-  return {bounds:b,key:'ALL'+zones.length}}
- return {bounds:L.latLngBounds([[40.45,-74.0],[40.85,-73.55]]),key:'DEF'}}
+/* What the map shows first. One circle around all the others fills the card
+   (the rest is a drag away) instead of sitting in it as a disc; areas side by
+   side are all shown. Never so close that the grid's cells become blobs. */
+function anView(L,m){
+ var k=Math.PI/180,sz=m.getSize(),zones=anZones(),sp=anHeatSpan(AN.data&&AN.data.stats&&AN.data.stats.heat),big=null,b;
+ function box(lat,lon,km){var dl=km/111.32,dn=dl/Math.max(0.05,Math.cos(lat*k));return L.latLngBounds([[lat-dl,lon-dn],[lat+dl,lon+dn]])}
+ function zoom(px,lat,km){return Math.log(px*156543.034*Math.cos(lat*k)/(km*1000))/Math.LN2}       /* km across px */
+ if(AN.ex){b=box(AN.ex.lat,AN.ex.lon,AN.ex.dist*1.852);
+  return {key:'E'+AN.ex.lat+','+AN.ex.lon+','+AN.ex.dist,at:b.getCenter(),zoom:m.getBoundsZoom(b.pad(0.06))}}
+ if(AN.areaIdx>=0&&AN.areaIdx<zones.length)zones=[zones[AN.areaIdx]];
+ zones.forEach(function(z){if(!big||z.radius_km>big.radius_km)big=z});
+ if(!big)return {key:'',at:sp?[sp.lat,sp.lon]:[40.65,-73.78],zoom:9};
+ var R=big.radius_km||15,inside=zones.every(function(z){return havKm(big.latitude,big.longitude,z.latitude,z.longitude)+(z.radius_km||15)<=R*1.05}),v;
+ if(inside)v={at:[big.latitude,big.longitude],zoom:zoom(Math.sqrt(sz.x*sz.x+sz.y*sz.y),big.latitude,2*R)};
+ else{zones.forEach(function(z){var zb=box(z.latitude,z.longitude,z.radius_km||15);b=b?b.extend(zb):zb});
+  v={at:b.getCenter(),zoom:m.getBoundsZoom(b.pad(0.06))}}
+ if(sp)v.zoom=Math.min(v.zoom,zoom(Math.min(sz.x,sz.y),big.latitude,12*2*sp.dlat*111.32/AN.data.stats.heat.n));
+ v.key=zones.map(function(z){return [z.latitude,z.longitude,z.radius_km]}).join(';');
+ return v}
+function anShow(L){var v=anView(L,AN.map);
+ if(AN.lastView===v.key)return;
+ AN.lastView=v.key;AN.map.setView(v.at,Math.max(1,Math.min(17,v.zoom)),{animate:false})}
 
 function anDrawAreas(L){
  if(!AN.areasLayer)return;
@@ -1016,7 +1048,7 @@ function anDrawAreas(L){
  if(AN.ex){
   L.circle([AN.ex.lat,AN.ex.lon],{radius:AN.ex.dist*1852,color:'#2ec5d8',weight:1.2,dashArray:'4 5',opacity:0.45,fill:false,interactive:false}).addTo(AN.areasLayer);
   return}
- var zones=(get(st.work||st.doc||{},'request_config.radius_requests')||[]).filter(function(z){return z.latitude!=null&&z.longitude!=null});
+ var zones=anZones();
  zones.forEach(function(z,i){
   var sel=AN.areaIdx===i;
   L.circle([z.latitude,z.longitude],{radius:(z.radius_km||15)*1000,color:sel?'#ffd15c':'#2ec5d8',weight:sel?2:1.2,
@@ -1028,14 +1060,13 @@ function anMountMap(){
  if(!AN.mapEl){AN.mapEl=document.createElement('div');AN.mapEl.className='an-map'}
  if(AN.mapEl.parentNode!==slot){slot.innerHTML='';slot.appendChild(AN.mapEl)}
  if(AN.map&&window.L){
-  var vb=anViewBounds(window.L);
   AN.map.invalidateSize();
+  anShow(window.L);
   anDrawAreas(window.L);
-  if(AN.lastView!==vb.key){AN.lastView=vb.key;AN.map.fitBounds(vb.bounds.pad(0.08))}
   anPaintHeat();return}
  leaflet().then(function(L){
   if(!AN.mapEl||!AN.mapEl.isConnected||AN.map)return;
-  var m=L.map(AN.mapEl,{scrollWheelZoom:false,zoomControl:true,attributionControl:true});
+  var m=L.map(AN.mapEl,{scrollWheelZoom:false,zoomSnap:0.25});
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,
    attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'}).addTo(m);
   AN.areasLayer=L.layerGroup().addTo(m);
@@ -1043,11 +1074,10 @@ function anMountMap(){
   cv.style.cssText='position:absolute;inset:0;pointer-events:none;z-index:400';
   AN.mapEl.appendChild(cv);
   AN.map=m;AN.canvas=cv;
-  var vb=anViewBounds(L);AN.lastView=vb.key;
+  AN.lastView=null;anShow(L);
   anDrawAreas(L);
-  m.fitBounds(vb.bounds.pad(0.08));
   m.on('move zoom viewreset resize',anPaintHeat);
-  setTimeout(function(){m.invalidateSize();anPaintHeat()},80)})
+  setTimeout(function(){if(AN.map!==m)return;m.invalidateSize();anPaintHeat()},80)})
  .catch(function(){slot.innerHTML='<p class="note" style="margin:0">Map tiles need an internet connection on this phone or computer.</p>'})}
 
 function anRareRow(r){
@@ -1142,12 +1172,12 @@ function anShareCard(kind){
     var trk=p[2];
     if(trk>=0){var a=(90-trk)*Math.PI/180,x2=px-Math.cos(a)*28,y2=py+Math.sin(a)*28;
      var gr=ctx.createLinearGradient(px,py,x2,y2);
-     gr.addColorStop(0,'rgba(255,220,90,.9)');gr.addColorStop(1,'rgba(120,25,165,0)');
+     gr.addColorStop(0,'rgba(255,218,92,.9)');gr.addColorStop(1,'rgba(150,70,10,0)');
      ctx.strokeStyle=gr;ctx.lineWidth=6;ctx.beginPath();ctx.moveTo(px,py);ctx.lineTo(x2,y2);ctx.stroke()}
     var rg=ctx.createRadialGradient(px,py,0,px,py,20);
-    rg.addColorStop(0,'rgba(255,245,190,.9)');rg.addColorStop(.5,'rgba(248,120,50,.45)');rg.addColorStop(1,'rgba(110,24,160,0)');
+    rg.addColorStop(0,'rgba(255,250,214,.9)');rg.addColorStop(.5,'rgba(246,170,34,.45)');rg.addColorStop(1,'rgba(150,70,10,0)');
     ctx.fillStyle=rg;ctx.beginPath();ctx.arc(px,py,20,0,6.2832);ctx.fill()});
-  }else if(h&&h.cells&&h.cells.length){
+  }else if(h&&h.levels){
    anDrawHeat(ctx,h,mx,my,mx+mw,my+mh,8);
   }else{
    ctx.fillStyle='#8c9bb0';ctx.font='500 28px system-ui,sans-serif';ctx.textAlign='center';
@@ -1158,7 +1188,7 @@ function anShareCard(kind){
   ctx.fillStyle='#96a5ba';ctx.font='600 24px system-ui,sans-serif';
   ctx.fillText('Quiet',mx,912);ctx.textAlign='right';ctx.fillText('Busiest',mx+mw,912);ctx.textAlign='left';
   var lg=ctx.createLinearGradient(mx+90,0,mx+mw-110,0);
-  lg.addColorStop(0,'#2a0b5e');lg.addColorStop(.25,'#7a1fa2');lg.addColorStop(.52,'#d8347a');lg.addColorStop(.78,'#fb8c2c');lg.addColorStop(.92,'#ffe46b');lg.addColorStop(1,'#fffbe0');
+  lg.addColorStop(0,'#3a2408');lg.addColorStop(.12,'#96460a');lg.addColorStop(.35,'#cd7010');lg.addColorStop(.62,'#f6aa22');lg.addColorStop(.84,'#ffda5c');lg.addColorStop(1,'#fffad6');
   ctx.fillStyle=lg;anRoundRect(ctx,mx+90,896,mw-200,16,8);ctx.fill();
   /* 3 footer stat boxes */
   var daysD=exMode?'Live':h&&h.since?Math.max(0.1,(Date.now()/1000-h.since)/86400).toFixed(1):'0';
@@ -1267,7 +1297,7 @@ function statsDraw(j){
  var hours={},days={};(S.hours||[]).forEach(function(h){hours[h[0]]=h});(S.days||[]).forEach(function(d){days[d[0]]=d});
  var span=AN.period==='today'?1:AN.period==='week'?7:30;
  var agg=anAgg(days,j.day,span);
- var zones=(get(st.work||st.doc||{},'request_config.radius_requests')||[]).filter(function(z){return z.latitude!=null&&z.longitude!=null});
+ var zones=anZones();
  if(AN.areaIdx>=zones.length)AN.areaIdx=-1;
  var zSel=AN.areaIdx>=0?zones[AN.areaIdx]:(zones[0]||{});
  var spH=anHeatSpan(S.heat);
@@ -1316,12 +1346,12 @@ function statsDraw(j){
  if(AN.sub==='overview'){
   /* Flight-path heat map */
   var h=S.heat,cellKm2=0;
-  if(spH){var hn=h.n||40,cLat=(2*spH.dlat*111.32)/hn,cLon=(2*spH.dlon*111.32*Math.max(0.05,Math.cos(spH.lat*Math.PI/180)))/hn;cellKm2=cLat*cLon}
+  if(spH){var hn=h.n,cLat=(2*spH.dlat*111.32)/hn,cLon=(2*spH.dlon*111.32*Math.max(0.05,Math.cos(spH.lat*Math.PI/180)))/hn;cellKm2=cLat*cLon}
   var cellTxt=cellKm2?('± '+(cellKm2<1?cellKm2.toFixed(2):cellKm2.toFixed(1))+' km²'):'—';
   var daysData=exMode?'Live':h&&h.since?Math.max(0.1,(Date.now()/1000-h.since)/86400).toFixed(1):'0';
   var periodTxt=exMode?(AN.exBusy?'Refreshing…':(AN.ex.count+' live aircraft')):(span===1?dayName(j.day):(dayName(agg.lo)+' – '+dayName(agg.hi)));
   var heatNote=exMode?'Live positions and heading trails from adsb.fi via your wall.':
-   (!h||!h.cells||!h.cells.length)?(community?'Waiting for aircraft positions to build your flight-path corridors.':'FlightWall data does not include coordinates. Turn on Progress bars or switch to Community data to paint flight-path corridors.'):
+   (!h||!h.levels)?(community?'Waiting for aircraft positions to build your flight-path corridors.':'FlightWall data does not include coordinates. Turn on Progress bars or switch to Community data to paint flight-path corridors.'):
    'Brighter corridors show heavier traffic ('+(h.pts||0).toLocaleString()+' fixes recorded across all watch areas).';
   var mapCard=anCard('Flight paths',heatNote,
    '<div id="an-map-slot"></div>'+
@@ -1363,8 +1393,8 @@ function statsDraw(j){
    extra='<div class="grid two" style="margin-top:14px">'+
     card('Last 48 hours','Flights seen each hour.',chart(hb,6))+
     card('Last 31 days','Flights seen each day.',chart(db,5))+
-    card('Persistence & backup','Stats live in RAM so flash never wears out. Download a backup anytime, or point your wall at a LAN/NAS server (desk/stats_server.py) for automatic reboot persistence.',
-     '<div class="field" data-field="owned_config.stats_url" style="border-top:0;padding-top:4px"><label for="f_stats_url">Backup server URL<small>Optional LAN HTTP server, e.g. http://192.168.1.50:8090</small></label>'+
+    card('Persistence & backup','Stats live in RAM so flash never wears out. Download a backup anytime, or let a small server on a PC or NAS at home keep one for you: the wall saves to it every 15 minutes and takes its stats back after a restart.',
+     '<div class="field" data-field="owned_config.stats_url" style="border-top:0;padding-top:4px"><label for="f_stats_url">Backup server URL<small>e.g. http://192.168.1.50:8090 · <a href="https://github.com/MrSco/freebirdwall#back-up-your-stats-optional" target="_blank" rel="noopener" style="color:var(--accent)">How to set one up</a></small></label>'+
      '<input type="text" id="f_stats_url" data-bind="owned_config.stats_url" maxlength="96" placeholder="http://192.168.1.50:8090" value="'+esc(val('owned_config.stats_url',''))+'"></div>'+
      '<p class="note" style="margin-top:0">Server status: '+esc(syncTxt)+'</p>'+
      '<div class="btns">'+(sy.configured?'<button type="button" class="btn small" id="an-sync-now">Back up now</button>':'')+
@@ -1396,6 +1426,7 @@ function statsDraw(j){
  }
 
  el.innerHTML=top+body;
+ pack(el);
  anWire(el);
  if(AN.sub==='overview')anMountMap();
 }
@@ -1617,7 +1648,7 @@ function syncLoad(){if(!key)return;api('/api/sync').then(function(j){st.sync=j;s
 var VIEWS={display:viewDisplay,clock:viewClock,flights:viewFlights,airports:viewAirports,sync:viewSync,stats:viewStats,games:viewGames,device:viewDevice};
 function render(){var m=$('#main'),y=window.scrollY;
  if(!(key&&st.doc)){m.innerHTML=viewGames();gamesWire();return}
- m.innerHTML=(VIEWS[st.tab]||viewDisplay)();wire(m);pvMount(m);gamesWire();statsLoad();window.scrollTo(0,y)}
+ m.innerHTML=(VIEWS[st.tab]||viewDisplay)();pack(m);wire(m);pvMount(m);gamesWire();statsLoad();window.scrollTo(0,y)}
 function changed(){st.dirty=!same(st.work,st.base)||!same(st.aliasWork,st.aliases.aliases)||!!(st.sync&&!same(st.syncWork,st.sync));$('#bar').classList.toggle('show',st.dirty);pvSync()}
 function clearBad(el){var f=el.closest('.bad');if(f)f.classList.remove('bad')}
 

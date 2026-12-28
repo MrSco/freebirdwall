@@ -9,9 +9,8 @@
 #define WAYS 8
 #define SETS (FW_AN_RECENT / WAYS)
 #define MAGIC 0x4e415746u            /* "FWAN" little endian */
-#define VERSION 4                    /* 3: heat cells count airborne aircraft only; 4: 64x64 */
+#define VERSION 5                    /* 3: heat cells count airborne aircraft only; 4: 64x64; 5: 112x112 levels */
 #define TRACK_GAP_S 120u             /* max seconds between consecutive fixes to draw a path segment */
-#define HEAT_CEIL 240u               /* halve grid and double scale when any cell hits this */
 #define PI_D 3.14159265358979323846
 
 /* Curated global rarity table by ICAO aircraft type designator (sorted by
@@ -101,7 +100,6 @@ void fw_an_init(FwAnalytics *a){
     memset(a, 0, sizeof *a);
     for (int i = 0; i < FW_AN_HOURS; ++i) a->hours[i].hour = -1;
     for (int i = 0; i < FW_AN_DAYS; ++i) a->days[i].day = -1;
-    a->heat.scale = 1;
 }
 
 static uint32_t fnv(uint32_t h, const char *s){
@@ -293,7 +291,7 @@ static void record_rare(FwAnalytics *a, const FwAnObs *obs, uint8_t tier, uint32
 static void heat_reset(FwAnalytics *a){
     memset(a->heat.cells, 0, sizeof a->heat.cells);
     memset(a->tracks, 0, sizeof a->tracks);
-    a->heat.scale = 1;
+    a->heat.shift = 0;
     a->heat.since = 0;
     a->heat.points = 0;
 }
@@ -321,7 +319,6 @@ void fw_an_set_bounds(FwAnalytics *a, double lat_min, double lat_max, double lon
     a->heat.lon = (float)clon;
     a->heat.dlat = (float)dlat;
     a->heat.dlon = (float)dlon;
-    if (!a->heat.scale) a->heat.scale = 1;
 }
 
 void fw_an_set_area(FwAnalytics *a, double lat, double lon, double radius_km){
@@ -335,16 +332,52 @@ void fw_an_set_area(FwAnalytics *a, double lat, double lon, double radius_km){
     fw_an_set_bounds(a, lat - dlat, lat + dlat, lon - dlon, lon + dlon);
 }
 
+/* Cells hold logarithmic levels, not counts, so that a month over a busy
+ * airport and one flight beside it fit in four bits: a flight through a cell at
+ * level v moves it up with odds of 1 in 1.5^(v + shift), which makes level v
+ * stand for about 2 * (1.5^v - 1) * 1.5^shift flights. When the busiest cell
+ * outgrows the top level, every cell goes down one and shift goes up: the
+ * picture stays the same however long the wall has counted. (Plain counts that
+ * were halved now and then all ended up at their maximum: a white blob.) */
+static unsigned level(const FwAnHeat *h, int idx){ return h->cells[idx >> 1] >> ((idx & 1) * 4) & 15u; }
+
+static void set_level(FwAnHeat *h, int idx, unsigned v){
+    unsigned at = (unsigned)(idx & 1) * 4u;
+    h->cells[idx >> 1] = (uint8_t)((h->cells[idx >> 1] & ~(15u << at)) | v << at);
+}
+
+unsigned fw_an_heat_level(const FwAnHeat *h, int x, int y){
+    return x < 0 || x >= FW_AN_GRID || y < 0 || y >= FW_AN_GRID ? 0 : level(h, y * FW_AN_GRID + x);
+}
+
+/* True with odds of 1 in 1.5^n. Even spread is all it takes (xorshift32). */
+static bool chance(unsigned n){
+    static uint32_t s = 2463534242u;
+    uint32_t odds = UINT32_MAX;
+    s ^= s << 13;
+    s ^= s >> 17;
+    s ^= s << 5;
+    while (n--) odds -= odds / 3u;
+    return s <= odds;
+}
+
 static void heat_hit(FwAnalytics *a, int x, int y){
-    int idx;
+    FwAnHeat *h = &a->heat;
+    int idx = y * FW_AN_GRID + x;
+    unsigned v;
     if (x < 0 || x >= FW_AN_GRID || y < 0 || y >= FW_AN_GRID) return;
-    idx = y * FW_AN_GRID + x;
-    if (a->heat.cells[idx] < 255) ++a->heat.cells[idx];
-    if (a->heat.cells[idx] >= HEAT_CEIL && a->heat.scale < 32768u) {
-        for (int i = 0; i < FW_AN_GRID * FW_AN_GRID; ++i)
-            a->heat.cells[i] = (uint8_t)((a->heat.cells[i] + 1u) >> 1);
-        a->heat.scale = (uint16_t)(a->heat.scale * 2u);
+    v = level(h, idx);
+    if (!chance(v + h->shift)) return;
+    if (v == FW_AN_LEVELS) {
+        if (h->shift == UINT8_MAX) return;
+        for (int i = 0; i < FW_AN_GRID * FW_AN_GRID; ++i) {
+            unsigned u = level(h, i);
+            if (u > 1 || (u == 1 && !chance(1))) set_level(h, i, u - 1);     /* a lone flight fades by the same 1.5 */
+        }
+        ++h->shift;
+        --v;
     }
+    set_level(h, idx, v + 1);
 }
 
 /* Bresenham walk from (x0, y0) to (x1, y1), plotting every cell except the
@@ -363,8 +396,8 @@ static void heat_line(FwAnalytics *a, int x0, int y0, int x1, int y1){
 
 void fw_an_position(FwAnalytics *a, uint32_t key, double lat, double lon, uint32_t now){
     double dlat, dlon, fx, fy;
-    int gx, gy, slot = -1, oldest = 0;
-    uint16_t now16 = (uint16_t)now, age, oldest_age = 0;
+    int gx, gy, slot = -1;
+    uint16_t now16 = (uint16_t)now;
     if (!key || a->heat.dlat <= 0.0f || a->heat.dlon <= 0.0f || lat != lat || lon != lon) return;
     if (lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0) return;
     dlat = (double)a->heat.dlat;
@@ -374,16 +407,14 @@ void fw_an_position(FwAnalytics *a, uint32_t key, double lat, double lon, uint32
     if (fx < 0.0 || fx >= FW_AN_GRID || fy < 0.0 || fy >= FW_AN_GRID) return;
     gx = (int)fx;
     gy = (int)fy;
-    if (!a->heat.since || now < a->heat.since) a->heat.since = now;
-    if (a->heat.points < UINT16_MAX) ++a->heat.points;
 
     for (int i = 0; i < FW_AN_TRACKS; ++i) {
         if (a->tracks[i].key == key) { slot = i; break; }
-        if (!a->tracks[i].key) { if (slot < 0) slot = i; continue; }
-        age = (uint16_t)(now16 - a->tracks[i].at);
-        if (age >= oldest_age) { oldest_age = age; oldest = i; }
+        if (slot < 0 && (!a->tracks[i].key || (uint16_t)(now16 - a->tracks[i].at) > TRACK_GAP_S)) slot = i;
     }
-    if (slot < 0) slot = oldest;
+    if (slot < 0) return;                            /* all in use by flights still in the air: wait for one to leave */
+    if (!a->heat.since || now < a->heat.since) a->heat.since = now;
+    if (a->heat.points < UINT32_MAX) ++a->heat.points;
     if (a->tracks[slot].key == key && (uint16_t)(now16 - a->tracks[slot].at) <= TRACK_GAP_S) {
         if (gx != a->tracks[slot].x || gy != a->tracks[slot].y)
             heat_line(a, a->tracks[slot].x, a->tracks[slot].y, gx, gy);
@@ -644,18 +675,13 @@ void fw_an_json_stream(const FwAnalytics *a, FwAnEmit emit, void *ctx){
     }
     sf(&s, "],\"rare_total\":%u", (unsigned)a->rare_total);
 
-    /* Flight-path heatmap: sparse [cell_idx, value] pairs. */
+    /* Flight-path heatmap: one hex digit per cell, the level; "" while empty. */
     if (a->heat.dlat > 0.0f && a->heat.dlon > 0.0f) {
-        sf(&s, ",\"heat\":{\"lat\":%.5f,\"lon\":%.5f,\"dlat\":%.5f,\"dlon\":%.5f,\"n\":%d,\"scale\":%u,\"since\":%u,\"pts\":%u,\"cells\":[",
+        sf(&s, ",\"heat\":{\"lat\":%.5f,\"lon\":%.5f,\"dlat\":%.5f,\"dlon\":%.5f,\"n\":%d,\"since\":%u,\"pts\":%u,\"levels\":\"",
            (double)a->heat.lat, (double)a->heat.lon, (double)a->heat.dlat, (double)a->heat.dlon, FW_AN_GRID,
-           (unsigned)(a->heat.scale ? a->heat.scale : 1), (unsigned)a->heat.since, (unsigned)a->heat.points);
-        first = true;
-        for (int i = 0; i < FW_AN_GRID * FW_AN_GRID; ++i) {
-            if (!a->heat.cells[i]) continue;
-            sf(&s, "%s[%d,%u]", first ? "" : ",", i, (unsigned)a->heat.cells[i]);
-            first = false;
-        }
-        sf(&s, "]}");
+           (unsigned)a->heat.since, (unsigned)a->heat.points);
+        for (int i = 0; a->heat.points && i < FW_AN_GRID * FW_AN_GRID; ++i) sput(&s, &"0123456789abcdef"[level(&a->heat, i)], 1);
+        sf(&s, "\"}");
     } else {
         sf(&s, ",\"heat\":null");
     }
@@ -732,7 +758,6 @@ static void rtags(R *r, FwAnTag *tags, int n){
 
 size_t fw_an_save(const FwAnalytics *a, uint8_t *buf, size_t cap){
     W w = {buf, cap, 0, true};
-    uint16_t nonzero = 0;
     w32(&w, MAGIC);
     w16(&w, VERSION);
     w8(&w, FW_AN_HOURS);
@@ -781,28 +806,15 @@ size_t fw_an_save(const FwAnalytics *a, uint8_t *buf, size_t cap){
         wbytes(&w, r->orig, sizeof r->orig);
         wbytes(&w, r->dest, sizeof r->dest);
     }
-    /* Heatmap: sparse non-zero cells (3 bytes each) or dense when that is smaller */
+    /* Heatmap: the levels as they are, two to a byte */
     wf32(&w, a->heat.lat);
     wf32(&w, a->heat.lon);
     wf32(&w, a->heat.dlat);
     wf32(&w, a->heat.dlon);
     w32(&w, a->heat.since);
-    w16(&w, a->heat.scale ? a->heat.scale : 1);
-    w16(&w, a->heat.points);
-    for (int i = 0; i < FW_AN_GRID * FW_AN_GRID; ++i)
-        if (a->heat.cells[i]) ++nonzero;
-    if ((size_t)nonzero * 3u < sizeof a->heat.cells) {
-        w8(&w, 1); /* sparse */
-        w16(&w, nonzero);
-        for (int i = 0; i < FW_AN_GRID * FW_AN_GRID; ++i) {
-            if (!a->heat.cells[i]) continue;
-            w16(&w, (uint16_t)i);
-            w8(&w, a->heat.cells[i]);
-        }
-    } else {
-        w8(&w, 0); /* dense */
-        wbytes(&w, a->heat.cells, sizeof a->heat.cells);
-    }
+    w32(&w, a->heat.points);
+    w8(&w, a->heat.shift);
+    wbytes(&w, a->heat.cells, sizeof a->heat.cells);
     if (!w.ok || w.len + 4 > cap) return 0;
     w32(&w, crc32(buf, w.len));
     return w.len;
@@ -811,13 +823,12 @@ size_t fw_an_save(const FwAnalytics *a, uint8_t *buf, size_t cap){
 static bool parse(const uint8_t *buf, size_t len, FwAnalytics *out){
     R r = {buf, len - 4, 0, true};
     uint32_t sightings, observations;
-    uint8_t rhead, rcnt, mode;
-    uint16_t rtot, scale, pts;
+    uint8_t rhead, rcnt;
+    uint16_t rtot;
     float hlat, hlon, hdlat, hdlon;
     uint32_t hsince;
     uint16_t version;
     uint8_t grid;
-    bool old_heat;
     if (r32(&r) != MAGIC || (version = (uint16_t)r16(&r)) < 2 || version > VERSION || r8(&r) != FW_AN_HOURS || r8(&r) != FW_AN_DAYS ||
         r8(&r) != FW_AN_TOP || r8(&r) != FW_AN_DIM_TOP || r8(&r) != FW_AN_RARE || (grid = (uint8_t)r8(&r)) == 0 || grid > FW_AN_GRID)
         return false;
@@ -881,57 +892,57 @@ static bool parse(const uint8_t *buf, size_t len, FwAnalytics *out){
     hdlat = rf32(&r);
     hdlon = rf32(&r);
     hsince = r32(&r);
-    scale = (uint16_t)r16(&r);
-    pts = (uint16_t)r16(&r);
-    mode = (uint8_t)r8(&r);
     if (hlat != hlat || hlon != hlon || hdlat != hdlat || hdlon != hdlon || hlat < -90.0f || hlat > 90.0f ||
-        hlon < -180.0f || hlon > 180.0f || hdlat < 0.0f || hdlat > 10.0f || hdlon < 0.0f || hdlon > 16.0f || !scale)
+        hlon < -180.0f || hlon > 180.0f || hdlat < 0.0f || hdlat > 10.0f || hdlon < 0.0f || hdlon > 16.0f)
         return false;
-    /* Version 2 heat cells were painted by parked and taxiing aircraft too,
-     * and a smaller grid does not map onto this one: keep every other count,
-     * start the heat map over. */
-    old_heat = version == 2 || grid != FW_AN_GRID;
     if (out) {
         out->heat.lat = hlat;
         out->heat.lon = hlon;
         out->heat.dlat = hdlat;
         out->heat.dlon = hdlon;
-        out->heat.since = hsince;
-        out->heat.scale = scale;
-        out->heat.points = pts;
-        memset(out->heat.cells, 0, sizeof out->heat.cells);
+        heat_reset(out);
     }
-    if (mode == 1) {
-        uint16_t cnt = (uint16_t)r16(&r);
-        if (cnt > grid * grid) return false;
-        for (uint16_t i = 0; i < cnt; ++i) {
-            uint16_t idx = (uint16_t)r16(&r);
-            uint8_t val = (uint8_t)r8(&r);
-            if (idx >= grid * grid) return false;
-            if (out && !old_heat) out->heat.cells[idx] = val;
-        }
-    } else if (mode == 0) {
-        if (out && !old_heat) rbytes(&r, out->heat.cells, sizeof out->heat.cells);
-        else {
-            if (r.pos + (size_t)grid * grid > r.len) return false;
-            r.pos += (size_t)grid * grid;
+    if (version >= 5) {
+        uint32_t pts = r32(&r);
+        uint8_t shift = (uint8_t)r8(&r);
+        if (grid != FW_AN_GRID) return false;
+        if (out) {
+            out->heat.since = hsince;
+            out->heat.points = pts;
+            out->heat.shift = shift;
+            rbytes(&r, out->heat.cells, sizeof out->heat.cells);
+        } else {
+            r.pos += sizeof out->heat.cells;
         }
     } else {
-        return false;
-    }
-    if (out && old_heat) {
-        out->heat.since = 0;
-        out->heat.scale = 1;
-        out->heat.points = 0;
+        /* Counts on a coarser grid, most of them at their maximum on a busy
+         * wall: every other number is kept, the heat map starts over. */
+        size_t skip = (size_t)grid * grid;           /* every cell, or an index and a count for each lit one */
+        uint8_t mode;
+        r.pos += 4;                                  /* scale and points */
+        mode = (uint8_t)r8(&r);
+        if (mode > 1) return false;
+        if (mode) skip = r16(&r) * 3u;
+        r.pos += skip;
     }
     return r.ok && r.pos == r.len;
 }
 
+static bool intact(const uint8_t *buf, size_t len){
+    return buf && len >= 4 && crc32(buf, len - 4) == ((uint32_t)buf[len - 4] | (uint32_t)buf[len - 3] << 8 |
+                                                      (uint32_t)buf[len - 2] << 16 | (uint32_t)buf[len - 1] << 24) &&
+           parse(buf, len, NULL);
+}
+
+bool fw_an_peek(const uint8_t *buf, size_t len, uint32_t *total_sightings){
+    R r = {buf, len, 12, true};                      /* after the magic, the version and six sizes */
+    if (!intact(buf, len)) return false;
+    *total_sightings = r32(&r);
+    return true;
+}
+
 bool fw_an_load(FwAnalytics *a, const uint8_t *buf, size_t len){
-    if (!buf || len < 4 || crc32(buf, len - 4) != ((uint32_t)buf[len - 4] | (uint32_t)buf[len - 3] << 8 |
-                                                    (uint32_t)buf[len - 2] << 16 | (uint32_t)buf[len - 1] << 24))
-        return false;
-    if (!parse(buf, len, NULL)) return false;
-    parse(buf, len, a);                              /* the dedup/track tables stay live */
+    if (!intact(buf, len)) return false;
+    parse(buf, len, a);                              /* the dedup table stays live */
     return true;
 }
