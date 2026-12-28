@@ -252,10 +252,24 @@ function Resolve-Folder([string]$Path) {
     $Path
 }
 
-# This PC's address on the network the router is on. (Connecting a UDP socket sends nothing.)
+# The address of the network card that has the router. With a VPN on, the way to
+# the internet is the VPN's, and its address means nothing to the wall.
+function Select-LanAddress($Cards) {
+    $Cards | Where-Object { $_.Type -match 'Ethernet|Wireless80211' -and $_.Gateway -and $_.About -notmatch '\bTAP\b|VPN|Tunnel|WireGuard|Wintun' } |
+        ForEach-Object { $_.Address } | Select-Object -First 1
+}
+
 function Get-LanAddress {
-    $s = New-Object Net.Sockets.Socket ([Net.Sockets.AddressFamily]::InterNetwork), ([Net.Sockets.SocketType]::Dgram), ([Net.Sockets.ProtocolType]::Udp)
-    try { $s.Connect('203.0.113.1', 9); ([Net.IPEndPoint]$s.LocalEndPoint).Address.ToString() } catch { $env:COMPUTERNAME } finally { $s.Dispose() }
+    $cards = foreach ($card in [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+        if ($card.OperationalStatus -ne 'Up') { continue }
+        $ip = $card.GetIPProperties()
+        @{  Type    = [string]$card.NetworkInterfaceType
+            About   = "$($card.Name) $($card.Description)"
+            Gateway = @($ip.GatewayAddresses | ForEach-Object { $_.Address.ToString() } | Where-Object { $_ -match '^[1-9][\d.]+$' })
+            Address = @($ip.UnicastAddresses | ForEach-Object { $_.Address.ToString() } | Where-Object { $_ -match '^[\d.]+$' }) }
+    }
+    $found = Select-LanAddress $cards
+    if ($found) { $found } else { $env:COMPUTERNAME }
 }
 
 function Get-Health([int]$Port) {
@@ -321,6 +335,10 @@ function Install-Server([string]$Folder, [int]$Port) {
         $link.Description = 'Status and settings of the FreeBirdWall backup server'
         $link.Save()
     }
+
+    # The icon of the version before, if it is there: one at a time, and this one is newer.
+    Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($Program) -and $_.CommandLine.EndsWith('-Tray') } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 
     $health = $null
     for ($i = 0; $i -lt 30 -and -not $health; $i++) { Start-Sleep -Milliseconds 500; $health = Get-Health $Port }

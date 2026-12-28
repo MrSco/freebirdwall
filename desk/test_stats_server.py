@@ -274,6 +274,22 @@ ConvertTo-Json $out -Depth 4 -Compress
 
 @unittest.skipUnless(POWERSHELL, 'needs Windows PowerShell')
 class PowerShellInstallTest(unittest.TestCase):
+    def test_address_for_the_wall_is_not_the_vpn(self):
+        def card(kind, about, address, *gateway):
+            return "@{Type='%s';About='%s';Address=@('%s');Gateway=@(%s)}" % (kind, about, address, ','.join(f"'{g}'" for g in gateway))
+        home = card('Ethernet', 'Ethernet Realtek PCIe GbE Family Controller', '10.0.1.76', '10.0.1.1')
+        wifi = card('Wireless80211', 'Wi-Fi Intel(R) Wi-Fi 6 AX201', '192.168.1.9', '192.168.1.1')
+        vpns = [card('53', 'NordLynx NordLynx Tunnel', '10.5.0.2'), card('53', 'NordLynx NordLynx Tunnel', '10.5.0.2', '10.5.0.1'),
+                card('Ethernet', 'Local Area Connection TAP-NordVPN Windows Adapter V9', '10.8.0.5', '10.8.0.1'),
+                card('Ethernet', 'vEthernet (WSL) Hyper-V Virtual Ethernet Adapter', '172.22.64.1')]
+        asks = [[v, home] for v in vpns] + [[wifi, vpns[0]], vpns]
+        code = f". '{SCRIPT}'; " + '; '.join('"[$(Select-LanAddress @(%s))]"' % ','.join(a) for a in asks) + '; Get-LanAddress'
+        r = subprocess.run([POWERSHELL, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', code], capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.stderr, '')
+        *got, mine = r.stdout.split()
+        self.assertEqual(got, ['[10.0.1.76]'] * 4 + ['[192.168.1.9]', '[]'])
+        self.assertTrue(mine)
+
     def test_install_move_uninstall(self):
         with tempfile.TemporaryDirectory() as tmp, socket.socket() as s:
             root = Path(tmp).resolve()
