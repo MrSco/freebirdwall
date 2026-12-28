@@ -77,7 +77,8 @@ and draw the heat map and rankings in the browser.
     and backs up every 15 minutes when new sightings arrive or on demand
     (`POST /api/stats/sync` → `PUT /checkpoint`). Nothing is saved there before
     the server has answered the restore (its checkpoint, or 404 for none), so the
-    counts since a restart never replace the history. Without an answer the wall
+    counts since a restart never replace the history. After a 404 the first backup
+    follows at once. Without an answer the wall
     asks again after 1, 2, 4 and 8 minutes, then every 15; the checkpoint then
     replaces what was counted meanwhile, unless the wall has counted more flights
     than it holds (another server, or one switched off for a while): then the wall

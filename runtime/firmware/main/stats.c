@@ -76,6 +76,7 @@ void fw_stats_set_sync_url(const char *url){
             /* what the last server answered says nothing about this one */
             s_sync_st.ok = s_sync_st.restored = false;
             s_sync_st.status = 0;
+            s_sync_st.last_at = 0;
             s_sync_last_ms = 0;
             s_sync_retry_ms = SYNC_RETRY_MS;
         }
@@ -401,11 +402,17 @@ static void sync_transfer(const char *url, bool restore, uint8_t *buf){
     {
         time_t now = time(NULL);
         xSemaphoreTake(s_lock, portMAX_DELAY);
+        if (strcmp(url, s_sync_url) != 0) {                 /* another address since: this answer is not about it */
+            if (restore) s_sync_settled = false;            /* loading its stats said so; the new one is asked too */
+            xSemaphoreGive(s_lock);
+            return;
+        }
         s_sync_st.pending = false;
         s_sync_st.status = status;
         if (now >= (time_t)CLOCK_SET) s_sync_st.last_at = (uint32_t)now;
         if (restore) {
-            if (keep) s_sync_want = true;
+            /* nothing saved there yet: the first backup goes out next, not in 15 minutes */
+            if (keep || (status == 404 && s_an->total_sightings)) s_sync_want = true;
             else if (ok) { s_sync_restored = true; s_sync_st.restored = true; s_sync_st.ok = true; }
             /* 404: nothing saved yet; a complete 200 that does not load never will. Anything
              * else (no answer, cut off, the server's own trouble) may still bring it. */

@@ -104,6 +104,17 @@ def heat(now):
     return {'lat': lat, 'lon': lon, 'dlat': dlat, 'dlon': dlon, 'n': n, 'since': now - 5 * 86400, 'pts': 48204, 'levels': levels}
 
 
+def backup():
+    """The backup server's part of the stats: an address saved in the demo answers after a few seconds, as on
+    the wall (one with "off" in it never does)."""
+    since = time.time() - state.get('backup_at', 0)
+    on = SETTINGS['owned_config'].get('stats_url', '').startswith('http://')
+    dead = 'off' in SETTINGS['owned_config'].get('stats_url', '')
+    done = on and since > 5
+    return {'configured': on, 'pending': on and not dead and 3 < since <= 5, 'ok': done and not dead, 'restored': False,
+            'status': 200 if done and not dead else 0, 'at': int(state['backup_at']) + 5 if done else 0}
+
+
 def stats():
     now = time.time() + OFFSET_MIN * 60
     hour, day = int(now // 3600), int(now // 86400)
@@ -135,7 +146,7 @@ def stats():
     ]
     return {
         'hour': hour, 'day': day, 'offset': OFFSET_MIN,
-        'sync': {'configured': False, 'pending': False, 'ok': False, 'restored': False, 'status': 0, 'at': 0},
+        'sync': backup(),
         'stats': {
             'hours': hours, 'days': days, 'rare': rare, 'rare_total': len(rare),
             'heat': heat(STARTED),
@@ -271,13 +282,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(400, {'error': 'send {"confirm":"reset"} to reset'})
             return self.send(200, {'status': 'ok', 'action': 'reset_and_restart', 'restart_in_seconds': 2})
         if path == '/api/stats/sync':
-            return self.send(202, {'configured': True, 'pending': False, 'ok': True, 'status': 200, 'at': int(time.time())})
+            state['backup_at'] = time.time() - 3.1
+            return self.send(202, backup())
         self.send(200, {})
 
     def do_PUT(self):
         path, body = self.path.split('?')[0], self.body()
         if path in ('/api/settings', '/api/aliases'):
-            state['revision'] += 1          # accepted, not kept: a demo
+            state['revision'] += 1          # accepted, not kept: a demo (but for the backup server's address)
+            url = (json.loads(body or b'{}').get('owned_config') or {}).get('stats_url')
+            if path == '/api/settings' and url is not None:
+                SETTINGS['owned_config']['stats_url'] = url
+                state['backup_at'] = time.time()
             return self.send(200, self.settings())
         if path == '/api/sync':
             return self.send(200, sync())

@@ -33,7 +33,7 @@ static enum { UP, DOWN, CUT_OFF, BROKEN } s_server;
 static uint8_t s_saved[FW_AN_BLOB_MAX], s_in[FW_AN_BLOB_MAX + 512], s_out[FW_AN_BLOB_MAX + 1024];
 static size_t s_saved_len, s_in_len, s_out_len, s_out_at;
 static int s_gets, s_puts, s_connects;
-static const char *s_headers = "";
+static const char *s_headers = "", *s_new_address;      /* saved in the dashboard while the server answers */
 
 void fw_esp_transport_init(FwEspTransport *t){ memset(t, 0, sizeof *t); }
 void fw_esp_transport_close(FwEspTransport *t){ (void)t; }
@@ -56,6 +56,7 @@ static void answer(const char *status, const uint8_t *body, size_t n){
 }
 int fw_esp_transport_receive(void *user, uint8_t *b, size_t n, uint32_t ms){
     (void)user; (void)ms;
+    if (s_new_address) { const char *a = s_new_address; s_new_address = NULL; fw_stats_set_sync_url(a); }
     if (!s_out_len) {
         if (!memcmp(s_in, "GET /checkpoint ", 16)) {
             ++s_gets;
@@ -119,12 +120,18 @@ int main(void){
     uint32_t before;
     size_t n;
 
-    restart();                                   /* a new server: 404, then the first backup */
-    see(40);
+    restart();                                   /* a new server: 404, and nothing counted to save */
     run(60);
-    CHECK(s_gets == 1 && s_puts == 0);
-    run(900);
-    CHECK(s_gets == 1 && s_puts == 1 && s_saved_len > 0);
+    CHECK(s_gets == 1 && !s_puts && !s_sync_st.pending);
+
+    restart();                                   /* with flights: 404, and the first backup right after it */
+    see(40);
+    run(10);
+    CHECK(s_gets == 1 && !s_puts && s_sync_st.pending);
+    run(10);
+    CHECK(s_puts == 1 && s_saved_len > 0 && s_sync_st.ok && !s_sync_st.pending);
+    run(1800);
+    CHECK(s_gets == 1 && s_puts == 1);
     before = sightings();
 
     restart();                                   /* the block is free */
@@ -214,6 +221,7 @@ int main(void){
     fw_stats_set_sync_url("http://other:8090");
     run(10);
     CHECK(!s_sync_st.ok && !s_sync_st.restored && !s_sync_st.status);
+    CHECK(s_sync_st.last_at);                     /* tried: the dashboard says there was no answer */
     fw_stats_sync_request();
     run(10);
     CHECK(!s_sync_st.ok && !s_sync_st.pending);
@@ -239,6 +247,24 @@ int main(void){
         run(10);
         CHECK(sightings() == before && s_sync_st.restored);
     }
+
+    /* Another address saved while the last one is answering: that answer says
+     * nothing about the new one, which is asked for its own stats first. */
+    restart();
+    see(3);
+    s_new_address = "http://other:8090";
+    run(10);
+    CHECK(s_gets == 1 && !s_sync_settled && !s_sync_st.ok && !s_sync_st.status && !s_sync_st.last_at);
+    run(10);
+    CHECK(s_gets == 2 && !s_puts && sightings() == before && s_sync_settled && s_sync_st.ok);
+    see(1);
+    s_new_address = "http://third:8090";
+    fw_stats_sync_request();
+    run(10);
+    CHECK(s_puts == 1 && !s_sync_settled && !s_sync_st.ok);
+    run(20);
+    CHECK(s_gets == 3 && s_sync_settled && s_sync_st.ok);
+    before = sightings();
 
     s_headers = "Strict-Transport-Security: max-age=15768000; includeSubdomains; preload\r\nX-Content-Type-Options: nosniff\r\n"
                 "Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'\r\n"

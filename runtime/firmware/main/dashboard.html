@@ -1389,15 +1389,15 @@ function statsDraw(j){
    var hb=[],db=[],i;
    for(i=j.hour-47;i<=j.hour;i++){var hr=hours[i];hb.push({label:hourName(i),value:hr?hr[1]:null,watched:hr?hr[2]/60:0})}
    for(i=j.day-30;i<=j.day;i++){var dr=days[i];db.push({label:String(new Date(i*86400000).getUTCDate()),value:dr?dr[1]:null,watched:dr?dr[2]/1440:0})}
-   var sy=j.sync||{},syncTxt=sy.configured?(sy.pending?'Backing up…':sy.ok?('Backed up'+(sy.at?' '+ago(sy.at):'')+(sy.restored?' · restored on boot':'')):(sy.status?('Last try answered '+sy.status):'Waiting for first sync')):'Not configured';
+   var sy=j.sync||{};
    extra='<div class="grid two" style="margin-top:14px">'+
     card('Last 48 hours','Flights seen each hour.',chart(hb,6))+
     card('Last 31 days','Flights seen each day.',chart(db,5))+
     card('Persistence & backup','Stats live in RAM so flash never wears out. Download a backup anytime, or let a small server on a PC or NAS at home keep one for you: the wall saves to it every 15 minutes and takes its stats back after a restart.',
      '<div class="field" data-field="owned_config.stats_url" style="border-top:0;padding-top:4px"><label for="f_stats_url">Backup server URL<small>e.g. http://192.168.1.50:8090 · <a href="https://github.com/MrSco/freebirdwall#back-up-your-stats-optional" target="_blank" rel="noopener" style="color:var(--accent)">How to set one up</a></small></label>'+
      '<input type="text" id="f_stats_url" data-bind="owned_config.stats_url" maxlength="96" placeholder="http://192.168.1.50:8090" value="'+esc(val('owned_config.stats_url',''))+'"></div>'+
-     '<p class="note" style="margin-top:0">Server status: '+esc(syncTxt)+'</p>'+
-     '<div class="btns">'+(sy.configured?'<button type="button" class="btn small" id="an-sync-now">Back up now</button>':'')+
+     '<p class="note" style="margin-top:0" aria-live="polite">Server status: <span id="an-sync-txt">'+esc(syText(sy))+'</span></p>'+
+     '<div class="btns"><button type="button" class="btn small'+(sy.configured?'':' hidden')+'" id="an-sync-now">Back up now</button>'+
      '<button type="button" class="btn small" id="an-dl">Download backup</button>'+
      '<label class="btn small" style="cursor:pointer">Restore backup<input type="file" id="an-ul" accept=".fwan,application/octet-stream" style="display:none"></label></div>')+
     card('About these numbers','',
@@ -1486,7 +1486,8 @@ function anWire(root){
   .catch(function(){box.innerHTML='<p class="note" style="margin:0">Search needs an internet connection.</p>'})};
  var su=$('#f_stats_url',root);if(su)su.addEventListener('change',function(){set(st.work,'owned_config.stats_url',su.value.trim());changed()});
  var sn=$('#an-sync-now',root);if(sn)sn.onclick=function(){sn.disabled=true;
-  api('/api/stats/sync',{method:'POST'}).then(function(){toast('Backup started');setTimeout(statsLoad,2000)}).catch(function(e){toast(e.message)}).then(function(){sn.disabled=false})};
+  api('/api/stats/sync',{method:'POST'}).then(function(j){toast('Backup started');AN.syN=0;syGot(j);syWatch()}).catch(function(e){toast(e.message)}).then(function(){sn.disabled=false})};
+ syWatch();
  var dl=$('#an-dl',root);if(dl)dl.onclick=function(){
   fetch('/api/stats/checkpoint',{headers:{Authorization:'Bearer '+key}}).then(function(r){if(!r.ok)throw new Error('Could not download backup');return r.blob()})
   .then(function(b){var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='freebirdwall-stats.fwan';a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},5000)})
@@ -1530,7 +1531,17 @@ function logLoad(){var el=$('#log');if(!el)return;
  fetch('/api/log',{cache:'no-store',headers:{Authorization:'Bearer '+key}}).then(function(r){if(!r.ok)throw new Error('The wall answered '+r.status);return r.text()})
  .then(function(t){var stick=el.scrollTop+el.clientHeight>=el.scrollHeight-8;el.textContent=t||'(empty)';if(stick||el.dataset.first!=='1'){el.dataset.first='1';requestAnimationFrame(function(){el.scrollTop=el.scrollHeight})}})
  .catch(function(e){el.textContent=e.message})}
-function statsLoad(){if(st.tab!=='stats')return;api('/api/stats').then(statsDraw).catch(function(e){var el=$('#stats');if(el)el.innerHTML=card('Stats','','<p class="err">'+esc(e.message)+'</p>')})}
+/* The backup server's answer comes some seconds after a save or "Back up now":
+ * its line and button follow the wall until then, without redrawing the rest. */
+function syText(sy){return !sy.configured?'Not configured':sy.pending?'Backing up…':sy.ok?'Backed up'+(sy.at?' '+ago(sy.at):'')+(sy.restored?' · restored on boot':''):
+ sy.status?'Last try answered '+sy.status:sy.at?'No answer from this address · the wall keeps trying':'Connecting…'}
+function syGot(sy){if(!sy||!AN.data)return;AN.data.sync=Object.assign({},AN.data.sync,sy);sy=AN.data.sync;
+ var t=$('#an-sync-txt'),b=$('#an-sync-now');if(t)t.textContent=syText(sy);if(b)b.classList.toggle('hidden',!sy.configured)}
+function syWatch(){clearTimeout(AN.syT);var sy=AN.data&&AN.data.sync;
+ if(!sy||!sy.configured||!(sy.pending||!sy.ok&&!sy.status&&!sy.at)||AN.syN>=30)return;
+ AN.syT=setTimeout(function(){if(st.tab!=='stats'||!$('#an-sync-txt'))return;AN.syN=(AN.syN||0)+1;
+  api('/api/stats').then(function(j){syGot(j.sync)}).catch(function(){}).then(syWatch)},2000)}
+function statsLoad(){if(st.tab!=='stats')return;AN.syN=0;api('/api/stats').then(statsDraw).catch(function(e){var el=$('#stats');if(el)el.innerHTML=card('Stats','','<p class="err">'+esc(e.message)+'</p>')})}
 /* ------------------------------------------------------------ Sync (owned; SYNC.md) */
 var LEG_TYPES=[['operating','Operating'],['deadhead','Deadhead'],['reserve','Reserve']];
 function pad2(n){return String(n).padStart(2,'0')}
