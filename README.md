@@ -214,33 +214,26 @@ To keep your wall's flash memory from wearing out, your stats and heat map live 
 | Option | How it works | Best for |
 |---|---|---|
 | **Manual download** | Open **Stats → Persistence & backup** and tap **Download backup** / **Restore backup** (`.fwan` file). | Quick occasional backups — no setup required. |
-| **Automatic LAN / NAS backup** | Run the tiny zero-dependency [`desk/stats_server.py`](desk/stats_server.py) script on a PC, Raspberry Pi, or NAS on your Wi-Fi. The wall auto-saves every 15 minutes and restores automatically on reboot. | Hands-off persistence across reboots & updates. |
+| **Automatic backup at home** | A small server on a Windows PC, NAS or Raspberry Pi on your network keeps a copy. The wall saves to it every 15 minutes and takes its stats back after a restart. | Hands-off: stats survive power cuts and updates. |
 
 > [!NOTE]
-> **Why an HTTP server instead of a `\\NAS\share` folder path?** The wall's ESP32-S3 has only ~35 KiB of free RAM, which isn't enough for a Windows SMB file-sharing client. Plain HTTP (`GET`/`PUT /checkpoint`) uses almost no RAM, and [`desk/stats_server.py`](desk/stats_server.py) uses only Python 3's standard library (zero packages to install).
+> **Why not just a `\\NAS\share` folder path?** The wall has only ~35 KiB of free memory, not enough for Windows file sharing, and it would have to keep your Windows password. The server takes the wall's plain web requests and writes the file for it.
 
 <details>
-<summary><strong>Windows PC / Windows NAS setup (auto-starts invisibly on boot)</strong></summary>
+<summary><strong>Windows PC setup (one command, nothing to install, with a tray icon)</strong></summary>
 
-1. Copy [`desk/stats_server.py`](desk/stats_server.py) onto your Windows PC or NAS (for example `C:\FreeBirdWall\stats_server.py`). Install Python 3 if needed (`winget install Python.Python.3.12`).
-2. Test it in PowerShell, pointing `--dir` at any local or shared folder:
+Do this on the PC that is always on:
+
+1. Download [`desk/stats_server.ps1`](desk/stats_server.ps1) (the **Download raw file** button).
+2. Open PowerShell where you saved it and run this with your own folder. A share of the same PC, such as `\\MYPC\Backups\FreeBirdWall`, is fine too:
    ```powershell
-   py C:\FreeBirdWall\stats_server.py --port 8090 --dir "D:\YourShare\freebirdwall-stats"
+   powershell -ExecutionPolicy Bypass -File .\stats_server.ps1 -Install -Dir "D:\Backups\FreeBirdWall"
    ```
-   *(If you run it on another always-on Windows PC, `--dir` can also point directly at a network UNC share like `"\\NAS\share\freebirdwall-stats"`.)*
-3. Allow port `8090` on your private network (run once in an **Admin PowerShell**):
-   ```powershell
-   New-NetFirewallRule -DisplayName "FreeBirdWall Stats Backup" -Direction Inbound -Protocol TCP -LocalPort 8090 -Profile Private -Action Allow
-   ```
-4. Auto-start invisibly when Windows boots (run once in an **Admin PowerShell** — runs in the background with no terminal window, even before anyone logs in):
-   ```powershell
-   $pyw = (Get-Command pythonw.exe).Source
-   $action = New-ScheduledTaskAction -Execute $pyw -Argument 'C:\FreeBirdWall\stats_server.py --port 8090 --dir "D:\YourShare\freebirdwall-stats"'
-   $trigger = New-ScheduledTaskTrigger -AtStartup
-   $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero)
-   Register-ScheduledTask -TaskName "FreeBirdWallStatsBackup" -Action $action -Trigger $trigger -Settings $settings -User "SYSTEM" -RunLevel Highest -Force
-   Start-ScheduledTask -TaskName "FreeBirdWallStatsBackup"
-   ```
+3. Windows asks for permission; say yes. The window then shows the address for your wall, such as `http://192.168.1.50:8090`.
+
+The server starts with Windows, before anyone signs in, runs as a limited account that may write in that folder only, and answers only your own network. The icon in the tray shows when the last backup came in (green: within a day; amber: longer ago, or none yet; red: not running). Click it to copy the address, open the folder, stop or start the server, choose another folder, or uninstall. Uninstalling leaves your backups where they are.
+
+If you would rather use Python, `desk/stats_server.py` below works on Windows too and uses the same files.
 
 </details>
 
@@ -267,6 +260,9 @@ python3 desk/stats_server.py --port 8090 --dir ./freebirdwall-stats
 ```
 
 </details>
+
+> [!TIP]
+> **Dropbox, OneDrive or Google Drive:** choose a folder that one of their apps keeps in sync on that PC (in Google Drive, a *mirrored* folder), and every backup is copied to the cloud as well. The wall needs no account or password for it.
 
 **Connect your wall (3 steps):**
 1. Open `http://<server-ip>:8090/health` in a browser — you should see `{"ok": true, ...}`.
