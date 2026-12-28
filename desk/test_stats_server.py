@@ -150,7 +150,7 @@ class PowerShellServerTest(Server, unittest.TestCase):
             self.port = s.getsockname()[1]
         self.proc = subprocess.Popen(
             [POWERSHELL, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', str(SCRIPT), '-Serve',
-             '-Address', '127.0.0.1', '-Port', str(self.port), '-Dir', str(self.dir)],
+             '-Address', '127.0.0.1', '-Port', str(self.port), '-Dir', '.\\' + self.dir.name], cwd=self.dir.parent,
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         until = time.monotonic() + 30
         while True:
@@ -187,6 +187,21 @@ class PowerShellServerTest(Server, unittest.TestCase):
         lock.communicate(b'\n')
         self.assertEqual(self.ask('GET', '/checkpoint'), (200, checkpoint()))
         self.assertEqual(self.health()['backups'], 1)
+
+    def test_says_when_it_cannot_write(self):
+        self.assertTrue(self.health()['writable'])
+        deny = ['icacls', str(self.dir), '/deny', '*S-1-1-0:(WD)']
+        subprocess.run(deny, check=True, stdout=subprocess.DEVNULL)
+        try:
+            self.assertEqual(self.ask('PUT', '/checkpoint', checkpoint())[0], 500)
+            self.assertFalse(self.health()['writable'])
+            self.stop()
+            self.start()
+            self.assertFalse(self.health()['writable'])
+        finally:
+            subprocess.run(deny[:2] + ['/remove:d', '*S-1-1-0'], check=True, stdout=subprocess.DEVNULL)
+        self.assertEqual(self.ask('PUT', '/checkpoint', checkpoint())[0], 200)
+        self.assertTrue(self.health()['writable'])
 
     def test_odd_requests(self):
         self.assertIn(b' 400 ', self.raw(b'hello\r\n\r\n').split(b'\r\n')[0])
@@ -238,6 +253,8 @@ $out = [ordered]@{}
 try {
     $out.elsewhere = Attempt { Install-Server '\\othernas\Media\stats' $At }
     $out.noshare = Attempt { Install-Server "\\$env:COMPUTERNAME\Nothing\stats" $At }
+    $out.drive = Attempt { Install-Server 'C:\' $At }
+    $out.windows = Attempt { Install-Server 'c:\windows\System32\' $At }
     $out.untouched = -not (Test-Path $env:ProgramFiles)
     $busy = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback), $At; $busy.Start()
     $out.busy = Attempt { Install-Server "\\$env:COMPUTERNAME\Media\stats" $At }
@@ -254,6 +271,7 @@ try {
     $out.rule = $script:rule
     $out.rights = @((Get-Acl "$Root\media\stats").GetAccessRules($true, $false, $sid) | ForEach-Object { "$($_.IdentityReference) $($_.FileSystemRights) $($_.InheritanceFlags)" })
     $shell = New-Object -ComObject WScript.Shell
+    $rights = { param($f) [bool]((Get-Acl $f).GetAccessRules($true, $false, $sid) | Where-Object { "$($_.IdentityReference)" -eq 'S-1-5-19' }) }
     $out.links = @($Shortcuts | ForEach-Object { $l = $shell.CreateShortcut($_); "$($l.TargetPath) $($l.Arguments)" })
     $out.said = @($said)
 
@@ -261,9 +279,11 @@ try {
     [void](Invoke-RestMethod "http://127.0.0.1:$At/checkpoint" -Method Put -Body $blob -UseBasicParsing)
     $out.move = Attempt { Install-Server "$Root\new place\" $At }
     $out.moved = Get-Health $At
+    $out.rightsmoved = (& $rights "$Root\new place") -and -not (& $rights "$Root\media\stats")
     $said.Clear()
     $out.uninstall = Attempt { Uninstall-Server }
     $out.left = @(Get-ChildItem $Root -Recurse -File | ForEach-Object { $_.FullName.Substring($Root.Length + 1) } | Sort-Object)
+    $out.rightsleft = & $rights "$Root\new place"
     $out.programs = Test-Path $ProgramDir
     $out.gone = -not $script:task -and -not $script:rule -and -not $script:server
     $out.goodbye = $said -join ' '
@@ -306,6 +326,8 @@ class PowerShellInstallTest(unittest.TestCase):
 
             self.assertIn('on another computer (othernas)', o['elsewhere'])
             self.assertIn('no share called Nothing', o['noshare'])
+            self.assertIn('not the whole drive', o['drive'])
+            self.assertIn('belongs to Windows', o['windows'])
             self.assertTrue(o['untouched'])
             self.assertIn(f'Port {port} is in use by powershell', o['busy'])
 
@@ -325,6 +347,7 @@ class PowerShellInstallTest(unittest.TestCase):
 
             self.assertEqual(o['move'], '')
             self.assertEqual((o['moved']['has_checkpoint'], o['moved']['backups']), (True, 1))      # the last backup came along
+            self.assertEqual((o['rightsmoved'], o['rightsleft']), (True, False))
             self.assertEqual((o['uninstall'], o['gone'], o['programs']), ('', True, False))
             self.assertEqual(sorted(o['left']), sorted(['harness.ps1', r'media\stats\checkpoint.fwan', r'media\stats\meta.json',
                                                         r'new place\checkpoint.fwan', r'new place\meta.json']))

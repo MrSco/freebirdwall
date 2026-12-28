@@ -89,6 +89,8 @@ function Write-Whole([string]$Path, [byte[]]$Bytes) {
 function Read-State($Server) {
     $Server.Known = [IO.Directory]::Exists($Server.Dir)
     if (-not $Server.Known) { return }
+    $try = Join-Path $Server.Dir 'write-test.tmp'
+    try { [IO.File]::WriteAllText($try, ''); [IO.File]::Delete($try); $Server.Writable = $true } catch { $Server.Writable = $false }
     $file = New-Object IO.FileInfo $Server.File
     $Server.Bytes = if ($file.Exists) { $file.Length } else { 0 }
     try {
@@ -118,7 +120,7 @@ function Invoke-Get($Server, $Conn, [string]$Path) {
     if ($Path -eq '' -or $Path -eq '/health') {
         if (-not $Server.Known) { Read-State $Server }
         return Send-Json $Conn 200 ([ordered]@{ ok = $true; has_checkpoint = $Server.Bytes -gt 0; bytes = $Server.Bytes
-                updated = $Server.Updated; backups = $Server.Backups; folder = $Server.Known })
+                updated = $Server.Updated; backups = $Server.Backups; folder = $Server.Known; writable = $Server.Writable })
     }
     if (-not $Path.EndsWith('/checkpoint')) { return Send-Error $Conn 404 'not found' }
     # "None saved yet" lets the wall start a new history here. A folder that is
@@ -133,7 +135,9 @@ function Invoke-Put($Server, $Conn, [byte[]]$Blob) {
     if ([Text.Encoding]::ASCII.GetString($Blob, 0, 4) -cne 'FWAN') { return Send-Error $Conn 400 'invalid checkpoint header' }
     if (-not [IO.Directory]::Exists($Server.Dir)) { return Send-Error $Conn 503 'the backup folder is not there' }
     if (-not $Server.Known) { Read-State $Server }
+    $Server.Writable = $false
     Write-Whole $Server.File $Blob
+    $Server.Writable = $true
     $Server.Bytes = $Blob.Length
     $Server.Backups++
     $Server.Updated = Get-UnixTime
@@ -185,7 +189,7 @@ function Step-Connection($Server, $Conn) {
 
 function Start-Server([string]$Folder, [int]$Port, [string]$Address) {
     $server = @{ Dir = $Folder; File = (Join-Path $Folder 'checkpoint.fwan'); Meta = (Join-Path $Folder 'meta.json')
-        Known = $false; Bytes = 0; Backups = 0; Updated = 0 }
+        Known = $false; Writable = $false; Bytes = 0; Backups = 0; Updated = 0 }
     Read-State $server
     $listener = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Parse($Address)), $Port
     $listener.Server.ExclusiveAddressUse = $true
@@ -231,6 +235,9 @@ function Start-AsAdmin([string]$Arguments) {
     Start-Process powershell.exe -Verb RunAs -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File ' + (Format-Argument $PSCommandPath) + ' ' + $Arguments)
 }
 
+# ".\" means this window's folder; the one opened with admin rights starts in another.
+function Get-FullPath([string]$Path) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path) }
+
 # The local path of a folder on this PC, given as a path or as a share of it.
 # The server signs in to nothing, so a folder on another computer is no use.
 function Resolve-Folder([string]$Path) {
@@ -244,9 +251,13 @@ function Resolve-Folder([string]$Path) {
         if (-not $found -or -not $found.Path) { throw "This PC has no share called $share." }
         $Path = $found.Path.TrimEnd('\') + $rest
     }
-    if ($Path -notmatch '^[A-Za-z]:(\\|$)') { $Path = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path) }
+    if ($Path -notmatch '^[A-Za-z]:(\\|$)') { $Path = Get-FullPath $Path }
     $Path = $Path.TrimEnd('\')
-    if ($Path -match '^[A-Za-z]:$') { $Path += '\' }
+    # The rights given below reach everything inside: only a folder of its own will do.
+    if ($Path -match '^[A-Za-z]:$') { throw "Choose a folder on $Path, not the whole drive." }
+    foreach ($system in $env:SystemRoot, $env:ProgramFiles, ${env:ProgramFiles(x86)}) {
+        if ($system -and "$Path\".StartsWith("$system\", [StringComparison]::OrdinalIgnoreCase)) { throw "$Path belongs to Windows. Choose a folder of your own." }
+    }
     $drive = New-Object IO.DriveInfo ($Path.Substring(0, 1))
     if ($drive.DriveType -eq [IO.DriveType]::Network) { throw "Drive $($drive.Name) is on another computer. Choose a folder on this PC." }
     $Path
@@ -280,6 +291,10 @@ function Stop-Server {
     if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) { Stop-ScheduledTask -TaskName $TaskName }
 }
 
+function Remove-Rights([string]$Folder) {
+    if (Test-Path -LiteralPath $Folder) { $null = & icacls.exe $Folder /remove:g '*S-1-5-19' }
+}
+
 function Install-Server([string]$Folder, [int]$Port) {
     $Folder = Resolve-Folder $Folder
     $before = Get-Settings
@@ -293,6 +308,7 @@ function Install-Server([string]$Folder, [int]$Port) {
     [void][IO.Directory]::CreateDirectory($Folder)
     $out = & icacls.exe $Folder /grant '*S-1-5-19:(OI)(CI)M'                # LOCAL SERVICE, in every language
     if ($LASTEXITCODE) { Write-Warning "Could not set the rights on ${Folder}: $out" }
+    if ($before -and $before.Dir -ne $Folder) { Remove-Rights $before.Dir }
     if ($before -and $before.Dir -ne $Folder -and -not (Test-Path -LiteralPath (Join-Path $Folder 'checkpoint.fwan'))) {
         foreach ($name in 'checkpoint.fwan', 'meta.json') {                 # a new folder starts with the last backup
             $old = Join-Path $before.Dir $name
@@ -344,6 +360,7 @@ function Install-Server([string]$Folder, [int]$Port) {
     for ($i = 0; $i -lt 30 -and -not $health; $i++) { Start-Sleep -Milliseconds 500; $health = Get-Health $Port }
     if (-not $health) { throw "The server did not start. In Task Scheduler, $TaskName shows its last result." }
     if (-not $health.folder) { throw "The server runs but cannot see $Folder." }
+    if (-not $health.writable) { throw "The server runs but may not write in $Folder. Choose another folder." }
     Start-Process explorer.exe (Format-Argument $Shortcuts[1])               # by way of the desktop: without these admin rights
     Write-Host ''
     Write-Host "Ready. Backups go to $Folder" -ForegroundColor Green
@@ -364,6 +381,7 @@ function Uninstall-Server {
     foreach ($path in $Shortcuts + $SettingsFile + $Program) { if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path } }
     if ((Test-Path -LiteralPath $ProgramDir) -and -not (Get-ChildItem -LiteralPath $ProgramDir -Force)) { Remove-Item -LiteralPath $ProgramDir }
     Write-Host 'The backup server is gone from this PC; its tray icon follows within a few seconds.'
+    if ($s) { Remove-Rights $s.Dir }
     if ($s) { Write-Host "Your backups are still in $($s.Dir)" }
 }
 
@@ -382,6 +400,7 @@ function Get-Age([long]$Seconds) {
 function Get-Status($Health, [long]$Now) {
     if (-not $Health) { return @{ Light = 'Red'; Text = 'Not running' } }
     if (-not $Health.folder) { return @{ Light = 'Red'; Text = 'The backup folder is not there' } }
+    if (-not $Health.writable) { return @{ Light = 'Red'; Text = 'Cannot write in its folder' } }
     if (-not $Health.has_checkpoint) { return @{ Light = 'Amber'; Text = 'Running, no backup yet' } }
     $age = [Math]::Max(0, $Now - $Health.updated)
     @{ Light = $(if ($age -gt 86400) { 'Amber' } else { 'Green' }); Text = 'Last backup ' + (Get-Age $age) }
@@ -492,9 +511,9 @@ function Update-Tray {
 $PSHOME_51 = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0'
 if ($MyInvocation.InvocationName -eq '.') { return }        # only the functions, for the tests
 
+if ($Dir) { $Dir = Get-FullPath $Dir }
 if ($Serve) {
     if ($Dir) {
-        $Dir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Dir)
         [void][IO.Directory]::CreateDirectory($Dir)
     } else {
         $s = Get-Settings
