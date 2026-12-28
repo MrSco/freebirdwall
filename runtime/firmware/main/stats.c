@@ -72,6 +72,9 @@ void fw_stats_set_sync_url(const char *url){
         if (strcmp(s_sync_url, url) != 0) {
             snprintf(s_sync_url, sizeof s_sync_url, "%s", url);
             s_sync_settled = false;
+            /* what the last server answered says nothing about this one */
+            s_sync_st.ok = s_sync_st.restored = false;
+            s_sync_st.status = 0;
             s_sync_last_ms = 0;
             s_sync_retry_ms = SYNC_RETRY_MS;
         }

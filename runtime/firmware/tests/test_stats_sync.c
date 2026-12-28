@@ -2,6 +2,10 @@
  * never be replaced by the few counts made since.
  *
  * main/stats.c itself, with a simulated clock, server and shared block. */
+#include <time.h>
+/* stats.c on the simulated clock. By another name: MinGW defines time() itself. */
+static time_t sim_time(time_t *p);
+#define time sim_time
 #include "../main/stats.c"
 
 static int s_checks, s_failed;
@@ -11,7 +15,7 @@ static int s_checks, s_failed;
 
 static uint32_t s_ms;
 int64_t esp_timer_get_time(void){ return (int64_t)s_ms * 1000; }
-time_t time(time_t *p){ time_t v = 1800000000 + (time_t)(s_ms / 1000); if (p) *p = v; return v; }
+static time_t sim_time(time_t *p){ time_t v = 1800000000 + (time_t)(s_ms / 1000); if (p) *p = v; return v; }
 void fw_mem_report(const char *event, const char *extra){ (void)event; (void)extra; }
 void fw_feed_settings_changed(void){}
 uint32_t fw_feed_display_copy(FwFeedDisplay *out){ memset(out, 0, sizeof *out); return 1; }
@@ -199,6 +203,19 @@ int main(void){
     see(1);
     run(900);
     CHECK(s_puts == 1 && sightings() == 8);
+
+    restart();                                   /* another server that never answers: "Backed up" was about the last one */
+    run(10);
+    see(1);
+    run(900);
+    CHECK(s_puts == 1 && s_sync_st.ok);
+    s_server = DOWN;
+    fw_stats_set_sync_url("http://other:8090");
+    run(10);
+    CHECK(!s_sync_st.ok && !s_sync_st.restored && !s_sync_st.status);
+    fw_stats_sync_request();
+    run(10);
+    CHECK(!s_sync_st.ok && !s_sync_st.pending);
 
     restart();                                   /* a complete checkpoint that does not load: carry on as without one */
     s_saved[20] ^= 0xffu;
