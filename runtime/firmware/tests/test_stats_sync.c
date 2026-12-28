@@ -30,9 +30,10 @@ void fw_big_give(void){ s_lent = false; }
 /* ------------------------------------------------------------ the server */
 
 static enum { UP, DOWN, CUT_OFF, BROKEN } s_server;
-static uint8_t s_saved[FW_AN_BLOB_MAX], s_in[FW_AN_BLOB_MAX + 512], s_out[FW_AN_BLOB_MAX + 512];
+static uint8_t s_saved[FW_AN_BLOB_MAX], s_in[FW_AN_BLOB_MAX + 512], s_out[FW_AN_BLOB_MAX + 1024];
 static size_t s_saved_len, s_in_len, s_out_len, s_out_at;
 static int s_gets, s_puts, s_connects;
+static const char *s_headers = "";
 
 void fw_esp_transport_init(FwEspTransport *t){ memset(t, 0, sizeof *t); }
 void fw_esp_transport_close(FwEspTransport *t){ (void)t; }
@@ -49,7 +50,7 @@ int fw_esp_transport_send(void *user, const uint8_t *b, size_t n, uint32_t ms){
     return (int)n;
 }
 static void answer(const char *status, const uint8_t *body, size_t n){
-    s_out_len = (size_t)snprintf((char *)s_out, 200, "HTTP/1.0 %s\r\nContent-Length: %u\r\n\r\n", status, (unsigned)n);
+    s_out_len = (size_t)snprintf((char *)s_out, 800, "HTTP/1.0 %s\r\n%scontent-length: %u\r\n\r\n", status, s_headers, (unsigned)n);
     if (n) memcpy(s_out + s_out_len, body, n);
     s_out_len += n;
 }
@@ -216,6 +217,39 @@ int main(void){
     fw_stats_sync_request();
     run(10);
     CHECK(!s_sync_st.ok && !s_sync_st.pending);
+
+    /* The wall knows more than the server: the address changed after the
+     * server had been away, or backup was off for a while. Its stats stay. */
+    for (int off = 0; off < 2; ++off) {
+        restart();
+        run(10);
+        if (off) fw_stats_set_sync_url("");
+        else s_server = DOWN;
+        see(200);
+        run(3000);
+        before = sightings();
+        s_server = UP;
+        fw_stats_set_sync_url(off ? "http://server:8090" : "http://new-address:8090");
+        s_gets = s_puts = 0;
+        run(10);
+        CHECK(sightings() == before && s_gets == 1 && s_sync_st.pending && !s_sync_st.restored);
+        run(10);
+        CHECK(s_puts == 1 && s_sync_st.ok && !s_sync_st.pending);
+        restart();                               /* and they are what comes back */
+        run(10);
+        CHECK(sightings() == before && s_sync_st.restored);
+    }
+
+    s_headers = "Strict-Transport-Security: max-age=15768000; includeSubdomains; preload\r\nX-Content-Type-Options: nosniff\r\n"
+                "Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'\r\n"
+                "Permissions-Policy: camera=(), microphone=(), geolocation=()\r\nServer: a proxy in front of the server\r\n";
+    restart();                                   /* a proxy's many headers, more than fit in any buffer here */
+    run(10);
+    CHECK(sightings() == before && s_sync_st.restored);
+    see(1);
+    run(900);
+    CHECK(s_puts == 1 && s_sync_st.ok);
+    s_headers = "";
 
     restart();                                   /* a complete checkpoint that does not load: carry on as without one */
     s_saved[20] ^= 0xffu;
