@@ -492,7 +492,7 @@ static void now_iso(char *out, size_t cap){
 }
 
 static esp_err_t settings_put(httpd_req_t *req){
-    char *edit, *cur, *next = NULL, iso[24], out[200];
+    char *edit, *cur, *next = NULL, iso[24], out[200], stats_url[100];
     uint32_t rev, have;
     FwSettingsError err;
     int rc;
@@ -512,9 +512,11 @@ static esp_err_t settings_put(httpd_req_t *req){
     }
     if (rc != FW_SETTINGS_OK) return error(req, "400 Bad Request", rc == FW_SETTINGS_TOO_LARGE ? "settings too large" : "stored settings unreadable");
     e = fw_store_save(next, &rev);
+    if (e == ESP_OK) fw_feed_stats_url(next, stats_url, sizeof stats_url);
     free(next);
     if (e == ESP_ERR_INVALID_STATE) return error(req, "409 Conflict", "changed elsewhere; reload");
     if (e != ESP_OK) return error(req, "500 Internal Server Error", "not saved");
+    fw_stats_set_sync_url(stats_url);       /* now, not on the feed task's next pass: the page asks about it at once */
     fw_feed_settings_changed();
     return send_settings(req, "200 OK");
 }

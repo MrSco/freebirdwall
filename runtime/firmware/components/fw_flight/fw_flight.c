@@ -198,8 +198,8 @@ static void altitude(const FwFlightSettings *s, double v, char *out, size_t cap)
     float f = (float)v;
     if (invalid(f)) { copy(out, cap, NA); return; }
     if (s->alt_format == 2 && s->units.alt == FW_ALT_FEET) {      /* 4.2 flight level */
-        long fl = lround((double)f * K_FEET / 100.0);
-        snprintf(out, cap < 16 ? cap : 16, "FL%03ld", fl < 0 ? 0L : fl);
+        int fl = (int)lround((double)f * K_FEET / 100.0);
+        snprintf(out, cap < 16 ? cap : 16, "FL%03d", fl < 0 ? 0 : fl);
         return;
     }
     switch (s->units.alt) {

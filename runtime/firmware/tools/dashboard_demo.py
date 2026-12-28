@@ -15,7 +15,9 @@ has made them from a private backup, else the cards show none.
 from __future__ import annotations
 
 import argparse
+import functools
 import json
+import math
 import random
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -24,6 +26,7 @@ from pathlib import Path
 MAIN = Path(__file__).resolve().parent.parent / 'main'
 LOGOS = Path(__file__).resolve().parent.parent / 'build' / 'logo-fixtures'
 OFFSET_MIN = -240                       # New York, summer
+STARTED = int(time.time())
 
 SETTINGS = {
     'version': 2,
@@ -64,6 +67,54 @@ FLIGHTS = {'state': 3, 'tracked': False, 'overflow': 0, 'flights': [
      'alt_b': 1067, 'vel': 82, 'trk': 40, 'vr': -4, 'prog': 98}]}
 
 
+@functools.lru_cache(maxsize=1)                # a second of work
+def heat(now):
+    """Made-up flight paths in the two areas, as the wall keeps them (fw_analytics.h):
+    a grid of levels, each standing for 1.5 times the flights of the one below."""
+    n, lat, lon, dlat, dlon = 112, 40.6768, -73.7781, 0.1703, 0.1954
+    kx, ky = 111.32 * math.cos(math.radians(lat)), 111.32
+    areas = [((a['longitude'] - lon) * kx, (a['latitude'] - lat) * ky, a['radius_km'])
+             for a in SETTINGS['request_config']['radius_requests']]
+    jfk, lga = areas[0][:2], areas[1][:2]
+    # flights, how far they stray in the end (km), and the way there in km from the middle
+    routes = [(400, 1.0, [jfk, (4, -8), (9, -11), (19, -16)]), (330, 0.8, [jfk, (-3, -6), (-9, -9), (-12, -20)]),
+              (260, 1.4, [jfk, (-4, 1), (-2, 8), (8, 9), (20, 12)]), (240, 1.0, [jfk, (4, -1), (10, 1), (13, 7), (22, 15)]),
+              (170, 1.2, [jfk, (-5, -4), (-13, -7), (-22, -4)]), (120, 1.6, [jfk, (1, -7), (-1, -14), (4, -22)]),
+              (330, 0.9, [lga, (-6, 7), (-2, 1), (3, -1), (15, 2)]), (260, 0.8, [lga, (-9.5, 14), (-13, 17), (-18, 24)]),
+              (190, 1.2, [lga, (-6, 14), (-2, 18), (6, 22)]), (150, 1.2, [lga, (-11, 8), (-14, 4), (-20, 2)]),
+              (60, 1.5, [(-22, 16), (-8, 11), (3, 2), (17, -6)]), (45, 2.5, [(-13, -16), (-10, 2), (-8, 22)]),
+              (40, 4.0, [(16, 9), (5, 3), (-6, -3), (-16, -9)])]
+    rnd, seen = random.Random(4), [0] * (n * n)
+    for flights, stray, way in routes:
+        for _ in range(flights):
+            dx, dy, cells = rnd.gauss(0, stray), rnd.gauss(0, stray), set()
+            path = [(x + dx * k / (len(way) - 1), y + dy * k / (len(way) - 1)) for k, (x, y) in enumerate(way)]
+            for _ in range(3):                      # cut the corners: aircraft turn in curves
+                path = path[:1] + [(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f)
+                                   for a, b in zip(path, path[1:]) for f in (0.25, 0.75)] + path[-1:]
+            for (x0, y0), (x1, y1) in zip(path, path[1:]):
+                for s in range(12):
+                    x, y = x0 + (x1 - x0) * s / 12, y0 + (y1 - y0) * s / 12
+                    cx, cy = int((x / kx / dlon + 1) * n / 2), int((1 - y / ky / dlat) * n / 2)
+                    if 0 <= cx < n and 0 <= cy < n and any(math.hypot(x - ax, y - ay) < r for ax, ay, r in areas):
+                        cells.add(cy * n + cx)
+            for c in cells:
+                seen[c] += 1
+    levels = ''.join('%x' % min(15, round(math.log(1 + v / 2, 1.5))) for v in seen)
+    return {'lat': lat, 'lon': lon, 'dlat': dlat, 'dlon': dlon, 'n': n, 'since': now - 5 * 86400, 'pts': 48204, 'levels': levels}
+
+
+def backup():
+    """The backup server's part of the stats: an address saved in the demo answers after a few seconds, as on
+    the wall (one with "off" in it never does)."""
+    since = time.time() - state.get('backup_at', 0)
+    on = SETTINGS['owned_config'].get('stats_url', '').startswith('http://')
+    dead = 'off' in SETTINGS['owned_config'].get('stats_url', '')
+    done = on and since > 5
+    return {'configured': on, 'pending': on and not dead and 3 < since <= 5, 'ok': done and not dead, 'restored': False,
+            'status': 200 if done and not dead else 0, 'at': int(state['backup_at']) + 5 if done else 0}
+
+
 def stats():
     now = time.time() + OFFSET_MIN * 60
     hour, day = int(now // 3600), int(now // 86400)
@@ -86,22 +137,6 @@ def stats():
     days[-1][1] = sum(h[1] for h in hours if h[0] // 24 == day)
     days[-1][2] = (hour % 24 + 1) * 60
     days[-1][4] = int(days[-1][1] * 0.74)
-    # Synthetic glowing corridor heatmap around JFK (40x40)
-    grid = [0] * (40 * 40)
-    corridors = [((4, 34), (20, 20), 65), ((36, 8), (20, 20), 58), ((18, 2), (20, 20), 42),
-                 ((38, 26), (20, 20), 36), ((2, 16), (34, 32), 24), ((8, 38), (30, 4), 20)]
-    for (x0, y0), (x1, y1), weight in corridors:
-        for step in range(45):
-            t = step / 44.0
-            cx = int(round(x0 + (x1 - x0) * t))
-            cy = int(round(y0 + (y1 - y0) * t))
-            for dy in (-1, 0, 1):
-                for dx in (-1, 0, 1):
-                    nx, ny = cx + dx, cy + dy
-                    if 0 <= nx < 40 and 0 <= ny < 40:
-                        w = weight if (dx == 0 and dy == 0) else weight // 3
-                        grid[ny * 40 + nx] = min(230, grid[ny * 40 + nx] + w)
-    cells = [[i, v] for i, v in enumerate(grid) if v]
     unix_now = int(time.time())
     rare = [
         [unix_now - 1800, 3, 'A3ST', 'BGA142', 'F-GSTA', 'BGA', 'TLS', 'JFK'],
@@ -111,11 +146,10 @@ def stats():
     ]
     return {
         'hour': hour, 'day': day, 'offset': OFFSET_MIN,
-        'sync': {'configured': False, 'pending': False, 'ok': False, 'restored': False, 'status': 0, 'at': 0},
+        'sync': backup(),
         'stats': {
             'hours': hours, 'days': days, 'rare': rare, 'rare_total': len(rare),
-            'heat': {'lat': 40.709, 'lon': -73.826, 'dlat': 0.19, 'dlon': 0.24, 'n': 40, 'scale': 1,
-                     'since': unix_now - 5 * 86400, 'pts': 4820, 'cells': cells},
+            'heat': heat(STARTED),
         },
     }
 
@@ -248,13 +282,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(400, {'error': 'send {"confirm":"reset"} to reset'})
             return self.send(200, {'status': 'ok', 'action': 'reset_and_restart', 'restart_in_seconds': 2})
         if path == '/api/stats/sync':
-            return self.send(202, {'configured': True, 'pending': False, 'ok': True, 'status': 200, 'at': int(time.time())})
+            state['backup_at'] = time.time() - 3.1
+            return self.send(202, backup())
         self.send(200, {})
 
     def do_PUT(self):
         path, body = self.path.split('?')[0], self.body()
         if path in ('/api/settings', '/api/aliases'):
-            state['revision'] += 1          # accepted, not kept: a demo
+            state['revision'] += 1          # accepted, not kept: a demo (but for the backup server's address)
+            url = (json.loads(body or b'{}').get('owned_config') or {}).get('stats_url')
+            if path == '/api/settings' and url is not None:
+                SETTINGS['owned_config']['stats_url'] = url
+                state['backup_at'] = time.time()
             return self.send(200, self.settings())
         if path == '/api/sync':
             return self.send(200, sync())

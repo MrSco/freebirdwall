@@ -10,7 +10,7 @@
  *  - top airlines, aircraft types, departure and arrival airports per day
  *    (space-saving), plus how many sightings had a known route;
  *  - a ring of recent rare aircraft sightings (curated global rarity tiers);
- *  - a 64x64 flight-path density grid (heatmap) over the primary watch area,
+ *  - a 112x112 flight-path density grid (heatmap) over the watch areas,
  *    interpolating segments between consecutive position fixes of a flight.
  *
  * Fixed size, no allocation; serialises to a versioned CRC-32 checkpoint for
@@ -31,8 +31,9 @@ extern "C" {
 #define FW_AN_DIM_TOP 6              /* types, origins and destinations per day */
 #define FW_AN_CODE 4                 /* airline code, 3 characters + NUL */
 #define FW_AN_RARE 16                /* recent rare aircraft sightings kept */
-#define FW_AN_GRID 64                /* heatmap grid side (64x64 cells, 4 KiB) */
-#define FW_AN_TRACKS 128             /* active aircraft tracks for path segments */
+#define FW_AN_GRID 112               /* heatmap grid side (even; two cells to a byte, 6 KiB) */
+#define FW_AN_LEVELS 15              /* a cell's highest level (4 bits) */
+#define FW_AN_TRACKS 192             /* aircraft followed at once for path segments */
 
 enum {
     FW_AN_RARE_NONE = 0,
@@ -91,8 +92,9 @@ typedef struct {
     char dest[5];
 } FwAnRare;
 
-/* 8 bytes: a busy feed passes well over a hundred aircraft per poll, and an
- * aircraft that falls out of the table paints a lone cell, not a path. */
+/* 8 bytes: a busy feed passes hundreds of aircraft per poll. One that finds no
+ * free track is not painted until another leaves: pushing out a flight still in
+ * the air would leave both as lone cells, not paths. */
 typedef struct {
     uint32_t key;                    /* 0 = free (flight keys are never 0) */
     uint16_t at;                     /* low 16 bits of the last fix time */
@@ -103,9 +105,9 @@ typedef struct {
     float lat, lon;                  /* bounding box center */
     float dlat, dlon;                /* half-span in degrees; <= 0 = unset */
     uint32_t since;                  /* first position timestamp, 0 = none */
-    uint16_t scale;                  /* count multiplier (>= 1) */
-    uint16_t points;                 /* plotted position updates (clamped) */
-    uint8_t cells[FW_AN_GRID * FW_AN_GRID];
+    uint32_t points;                 /* plotted position updates */
+    uint8_t shift;                   /* times every cell went down a level to make room at the top */
+    uint8_t cells[FW_AN_GRID * FW_AN_GRID / 2];     /* levels, fw_an_heat_level */
 } FwAnHeat;
 
 typedef struct {
@@ -168,6 +170,11 @@ void fw_an_route(FwAnalytics *a, uint32_t key, const char *orig, const char *des
 /* Plots a position fix for an aircraft onto the flight-path heatmap. */
 void fw_an_position(FwAnalytics *a, uint32_t key, double lat, double lon, uint32_t now);
 
+/* A heatmap cell's level, 0..FW_AN_LEVELS; y = 0 is the north edge. Levels are
+ * logarithmic: each stands for 1.5 times the flights of the one below, 0 for
+ * none (or next to none beside the busiest cell). */
+unsigned fw_an_heat_level(const FwAnHeat *h, int x, int y);
+
 /* The board was watching during the minute containing `now` (call once per
  * feed poll that succeeded); minutes never marked are coverage gaps. */
 void fw_an_covered(FwAnalytics *a, uint32_t now, int utc_offset_min);
@@ -195,12 +202,16 @@ void fw_an_json_stream(const FwAnalytics *a, FwAnEmit emit, void *ctx);
 size_t fw_an_json(const FwAnalytics *a, char *buf, size_t cap);
 
 /* Checkpoint: hours, days (airlines, types, airports), rare sightings,
- * heatmap and totals (not the dedup/track tables), versioned, with CRC-32.
+ * heatmap and totals (not the dedup and track tables), versioned, with CRC-32.
  * fw_an_save returns bytes written (0 if cap too small); fw_an_load returns
  * false, leaving `a` untouched, on any mismatch. */
-#define FW_AN_BLOB_MAX 16384          /* ~9.3 KiB of counts + a dense 4 KiB heat grid */
+#define FW_AN_BLOB_MAX 16384          /* 15,563 bytes used. Backup servers already installed take no more than this */
 size_t fw_an_save(const FwAnalytics *a, uint8_t *buf, size_t cap);
 bool fw_an_load(FwAnalytics *a, const uint8_t *buf, size_t len);
+
+/* The sightings in a checkpoint that fw_an_load would accept, without loading
+ * it; false on any mismatch. */
+bool fw_an_peek(const uint8_t *buf, size_t len, uint32_t *total_sightings);
 
 #ifdef __cplusplus
 }

@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -16,7 +17,7 @@
 #include "feed.h"
 #include "memory_probe.h"
 
-static FwAnalytics *s_an;          /* ~15.5 KiB, allocated once at start */
+static FwAnalytics *s_an;          /* ~21 KiB, allocated once at start */
 static SemaphoreHandle_t s_lock;
 static uint32_t s_now;             /* set by fw_stats_begin, used by its flights */
 static int s_offset;
@@ -75,6 +76,7 @@ void fw_stats_set_sync_url(const char *url){
             /* what the last server answered says nothing about this one */
             s_sync_st.ok = s_sync_st.restored = false;
             s_sync_st.status = 0;
+            s_sync_st.last_at = 0;
             s_sync_last_ms = 0;
             s_sync_retry_ms = SYNC_RETRY_MS;
         }
@@ -242,6 +244,14 @@ bool fw_stats_checkpoint_load(const uint8_t *buf, size_t len){
     return ok;
 }
 
+static uint32_t total_sightings(void){
+    uint32_t n;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    n = s_an->total_sightings;
+    xSemaphoreGive(s_lock);
+    return n;
+}
+
 /* ------------------------------------------------------------ LAN/NAS HTTP backup */
 
 void fw_stats_sync_request(void){
@@ -307,8 +317,8 @@ static bool send_all(FwEspTransport *t, const uint8_t *buf, size_t len){
 
 static int http_status_and_body(FwEspTransport *t, uint8_t *body, size_t cap, size_t *out_len){
     static uint8_t chunk[256];
-    char hdr[384];
-    size_t hlen = 0, blen = 0;
+    char line[64];                   /* one header line: a proxy may add any number of them */
+    size_t llen = 0, blen = 0;
     bool in_body = false;
     int status = 0;
     long content_len = -1;
@@ -320,17 +330,16 @@ static int http_status_and_body(FwEspTransport *t, uint8_t *body, size_t cap, si
             last = now_ms();
             for (int i = 0; i < n; ++i) {
                 if (!in_body) {
-                    if (hlen + 1 < sizeof hdr) hdr[hlen++] = (char)chunk[i];
-                    hdr[hlen] = 0;
-                    if (hlen >= 4 && memcmp(hdr + hlen - 4, "\r\n\r\n", 4) == 0) {
-                        char *cl;
-                        sscanf(hdr, "HTTP/%*d.%*d %d", &status);
-                        cl = strstr(hdr, "Content-Length:");
-                        if (!cl) cl = strstr(hdr, "content-length:");
-                        if (cl) content_len = strtol(cl + 15, NULL, 10);
-                        in_body = true;
-                        if (content_len == 0) goto done;
+                    if (chunk[i] != '\n') {
+                        if (chunk[i] != '\r' && llen + 1 < sizeof line) line[llen++] = (char)chunk[i];
+                        continue;
                     }
+                    line[llen] = 0;
+                    if (!status) sscanf(line, "HTTP/%*d.%*d %d", &status);
+                    else if (!strncasecmp(line, "Content-Length:", 15)) content_len = strtol(line + 15, NULL, 10);
+                    in_body = !llen;
+                    llen = 0;
+                    if (in_body && content_len == 0) goto done;
                 } else {
                     if (body && blen < cap) body[blen] = chunk[i];
                     ++blen;
@@ -355,7 +364,7 @@ static void sync_transfer(const char *url, bool restore, uint8_t *buf){
     FwEspTransport t;
     size_t len = 0;
     int status = 0;
-    bool ok = false, go = parse_url(url, host, sizeof host, port, sizeof port, path, sizeof path);
+    bool ok = false, keep = false, go = parse_url(url, host, sizeof host, port, sizeof port, path, sizeof path);
     if (!restore) {
         len = fw_stats_checkpoint_save(buf, FW_AN_BLOB_MAX);
         if (!len) go = false;
@@ -368,7 +377,14 @@ static void sync_transfer(const char *url, bool restore, uint8_t *buf){
                             "GET %s HTTP/1.1\r\nHost: %s:%s\r\nConnection: close\r\n\r\n", path, host, port);
             if (rlen > 0 && (size_t)rlen < sizeof req && send_all(&t, (const uint8_t *)req, (size_t)rlen)) {
                 status = http_status_and_body(&t, buf, FW_AN_BLOB_MAX, &len);
-                if (status == 200 && len > 0) ok = fw_stats_checkpoint_load(buf, len);
+                if (status == 200 && len > 0) {
+                    /* After a restart the server knows more. The wall does when the
+                     * address changed, or backup was off for a while: then its own
+                     * stats stay, and go to the server next. */
+                    uint32_t theirs;
+                    keep = fw_an_peek(buf, len, &theirs) && theirs < total_sightings();
+                    ok = keep || fw_stats_checkpoint_load(buf, len);
+                }
             }
         } else {
             rlen = snprintf(req, sizeof req,
@@ -386,11 +402,18 @@ static void sync_transfer(const char *url, bool restore, uint8_t *buf){
     {
         time_t now = time(NULL);
         xSemaphoreTake(s_lock, portMAX_DELAY);
+        if (strcmp(url, s_sync_url) != 0) {                 /* another address since: this answer is not about it */
+            if (restore) s_sync_settled = false;            /* loading its stats said so; the new one is asked too */
+            xSemaphoreGive(s_lock);
+            return;
+        }
         s_sync_st.pending = false;
         s_sync_st.status = status;
         if (now >= (time_t)CLOCK_SET) s_sync_st.last_at = (uint32_t)now;
         if (restore) {
-            if (ok) { s_sync_restored = true; s_sync_st.restored = true; s_sync_st.ok = true; }
+            /* nothing saved there yet: the first backup goes out next, not in 15 minutes */
+            if (keep || (status == 404 && s_an->total_sightings)) s_sync_want = true;
+            else if (ok) { s_sync_restored = true; s_sync_st.restored = true; s_sync_st.ok = true; }
             /* 404: nothing saved yet; a complete 200 that does not load never will. Anything
              * else (no answer, cut off, the server's own trouble) may still bring it. */
             if (status == 200 || status == 404) s_sync_settled = true;
@@ -405,7 +428,7 @@ static void sync_transfer(const char *url, bool restore, uint8_t *buf){
     {
         char extra[96];
         snprintf(extra, sizeof extra, "\"op\":\"%s\",\"ok\":%s,\"status\":%d,\"bytes\":%u",
-                 restore ? "restore" : "backup", ok ? "true" : "false", status, (unsigned)len);
+                 keep ? "restore_not_needed" : restore ? "restore" : "backup", ok ? "true" : "false", status, (unsigned)len);
         fw_mem_report("stats_sync", extra);
     }
 }

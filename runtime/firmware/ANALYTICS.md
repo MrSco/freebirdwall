@@ -1,7 +1,7 @@
 # Analytics — bounded, on the device
 
 Owned on-device implementation matching Plus Analytics (5.0): aggregate on the
-board in bounded RAM (~18.2 KiB total), stream JSON directly with zero heap,
+board in bounded RAM (~21 KiB total), stream JSON directly with zero heap,
 and draw the heat map and rankings in the browser.
 
 ## What is kept (`components/fw_analytics`)
@@ -25,22 +25,34 @@ and draw the heat map and rankings in the browser.
   type codes in `One of a kind`, `Very rare`, and `Notable` tiers; 0 bytes of
   RAM) records the 16 most recent rare sightings with type, callsign,
   registration, airline, route and timestamp.
-- **Flight-path heat map:** a 64×64 spatial density grid (4 KiB; ~0.2–0.3 km²
-  per cell for one 15 km watch area, coarser when it spans several areas) with auto-scaling and a 128-entry active-track table
-  (8 bytes each) that Bresenham-interpolates continuous corridor lines between
-  consecutive position fixes of each aircraft. A busy feed passes well over a
-  hundred aircraft per poll; with too few tracks each fix lands as a lone dot.
-  Aircraft on the ground are left out: parked and taxiing aircraft would paint
-  the airports instead of the paths. The dashboard blurs the grid into one
-  density field and colors it once, scaled to its busiest 1.5%.
+- **Flight-path heat map:** a 112×112 grid over the watch areas (about 300 m a
+  cell for one 15 km area, 5 km for a 250 km one), fed by a 192-entry
+  active-track table (8 bytes each) that Bresenham-interpolates continuous
+  lines between consecutive fixes of each aircraft.
+  - A cell holds a **level**, not a count: 4 bits, each level standing for 1.5
+    times the flights of the one below. A flight through a cell at level *v*
+    raises it with odds of 1 in 1.5^(*v* + shift); when a cell passes level 15,
+    every cell goes down one and `shift` goes up. The picture therefore keeps its
+    contrast however long the wall counts. (Counts that were halved now and then
+    ended up at their maximum all over a busy area after some days: a white disc.)
+  - With all tracks in use by aircraft still in the air, a new one is not painted
+    until another leaves. Pushing out the oldest instead turned every path into
+    dots as soon as there were more aircraft than tracks.
+  - Aircraft on the ground are left out: parked and taxiing aircraft would paint
+    the airports instead of the paths.
+  - The dashboard blurs the levels a little so that cells join into lines, takes
+    off most of the average level around each spot so that corridors stand out
+    from the traffic all around them, and fades the edge of the watch circles.
+    One circle that contains the others fills the map; nothing outside the watch
+    areas is ever asked for, so there is nothing to draw there.
 - **Streaming JSON export** (`fw_an_json_stream`): streams directly into HTTP
   chunks with zero heap allocation and no `fw_big` contention.
-- **Checkpoint v4** (`fw_an_save` / `fw_an_load`): hours, days (airlines, types,
-  airports, routes), rare sightings, sparse/dense heat map, and totals in a
-  versioned little-endian blob (up to 16 KiB: ~9.3 KiB of counts, a fixed size,
-  plus at most a dense 4 KiB grid) with CRC-32; damaged or foreign blobs are
-  refused and live state is kept. A v2 blob (heat painted by aircraft on the
-  ground too) or a v3 blob (40×40 grid) still loads, without its heat cells.
+- **Checkpoint v5** (`fw_an_save` / `fw_an_load`): hours, days (airlines, types,
+  airports, routes), rare sightings, heat map and totals in a versioned
+  little-endian blob with CRC-32, always 15,563 bytes (backup servers take up to
+  16 KiB); damaged or foreign blobs are refused and live state is kept. Blobs of
+  versions 2 to 4 still load, but their heat map (a coarser grid of counts, most
+  of them at their maximum on a busy wall) starts over.
 
 ## On the wall (`main/stats.c`, `main/explore.cpp`)
 
@@ -60,14 +72,17 @@ and draw the heat map and rankings in the browser.
   - **Browser download/restore:** `GET /api/stats/checkpoint` and
     `POST /api/stats/checkpoint` export/import the `.fwan` binary checkpoint.
   - **Optional LAN/NAS backup server:** configure `owned_config.stats_url` (e.g.
-    `http://192.168.1.50:8090`) and run `py desk/stats_server.py` on a NAS, Pi,
-    or home server. The wall restores its checkpoint on boot (`GET /checkpoint`)
+    `http://192.168.1.50:8090`) and run `desk/stats_server.ps1` on a Windows PC
+    (it installs itself, with a tray icon) or `desk/stats_server.py` on a NAS or Pi. The wall restores its checkpoint on boot (`GET /checkpoint`)
     and backs up every 15 minutes when new sightings arrive or on demand
     (`POST /api/stats/sync` → `PUT /checkpoint`). Nothing is saved there before
     the server has answered the restore (its checkpoint, or 404 for none), so the
-    counts since a restart never replace the history. Without an answer the wall
+    counts since a restart never replace the history. After a 404 the first backup
+    follows at once. Without an answer the wall
     asks again after 1, 2, 4 and 8 minutes, then every 15; the checkpoint then
-    replaces what was counted meanwhile. A checkpoint restored from the browser
+    replaces what was counted meanwhile, unless the wall has counted more flights
+    than it holds (another server, or one switched off for a while): then the wall
+    keeps its own and saves them there. A checkpoint restored from the browser
     settles it too.
 
 ## Verification
@@ -75,10 +90,10 @@ and draw the heat map and rankings in the browser.
 - `tests/test_analytics.c` (via `tests/run_host_tests.py`): flight identity,
   local timezones, revisit window, 5 000-flight flood, coverage gaps, airline /
   aircraft type / airport top-K rankings, async route backfill, rarity lookup,
-  heatmap Bresenham tracks + relocation reset, JSON export, a 120-aircraft feed, and v4 checkpoint
-  round-trip + corruption checks.
+  heat map tracks + relocation reset, levels over 60 000 flights, more aircraft than
+  tracks, JSON export, and checkpoint round-trip, older versions and corruption.
 - `tests/test_stats_sync.c` (via `tests/run_host_tests.py`): `main/stats.c` against
-  a simulated server and shared block: restore after a restart, retries, and no
-  backup before the restore is settled.
-- `desk/test_stats_server.py`: LAN/NAS checkpoint server round-trip and header
-  validation.
+  a simulated server and shared block: restore after a restart, retries, no
+  backup before the restore is settled, and a server with older stats than the wall.
+- `desk/test_stats_server.py`: the same checks against both backup servers, and
+  setting up, moving and removing the Windows one.
